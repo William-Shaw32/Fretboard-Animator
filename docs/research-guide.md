@@ -13,7 +13,7 @@ Read this guide with the [JSON Specification](json-specification-v1.md), for wha
 3. **Read the evidence yourself.** Open the PDF, image, or page and read the notes directly. A summary from a fetch tool, subagent, or search result is a lead, not evidence. "I couldn't open the PDF" describes the tool, not the source: download the file and read it locally.
 4. **Follow each site's access rules.** Check them before any automated download. A block, login wall, paywall, CAPTCHA, or access-policy message ends that route. Don't work around it.
 5. **Write the evidence table before the JSON.** Then check the JSON against it with the [evidence check](#9-verify-source-to-json-and-json-to-playback).
-6. **Don't save a guess.** If a fact is missing, or sources disagree about something audible, tell the user what is unresolved and ask before saving. An alternate version can help them decide.
+6. **Resolve audible differences before saving.** If an essential fact is missing or a material difference remains unresolved, keep candidate files in scratch and ask the user before saving.
 7. **Say what the library plays.** After every save or removal, tell the user which entry the app now plays. If you only propose a change, say plainly that nothing was saved and the app still plays the old version.
 
 ## Quick procedure
@@ -94,7 +94,15 @@ Claude Code's Read tool shows each PDF page as an image along with its text laye
 Get-Content -Encoding UTF8 .verify\research-song\site\score.txt
 ```
 
-The text layer lists TAB numbers, and often the music symbols in order, but not where they sit on the staff. Read the rhythm from the rendered page and use the text as a check, as described in [section 4](#4-read-notation-and-tab-carefully). If your tools can't show you the page, ask the user for a screenshot of the bars you need.
+The text layer can list TAB numbers and music symbols in order. Read their placement, beams, dots, and rests on the rendered page and use the text as a cross-check. [Read notation and tab carefully](#4-read-notation-and-tab-carefully)
+
+If your PDF reader cannot display the notation, look for Poppler with `Get-Command pdftoppm -ErrorAction SilentlyContinue`. This example renders only PDF page 2 at 300 DPI.
+
+```powershell
+pdftoppm -f 2 -l 2 -r 300 -png -singlefile .verify\research-song\site\score.pdf .verify\research-song\site\score-page-2
+```
+
+Open `.verify\research-song\site\score-page-2.png` with your local image tool. Count PDF pages from 1, including any cover. For a range, set `-f` and `-l` to its first and last pages and omit `-singlefile` so the output filenames include page numbers. If local rendering is unavailable or the symbols remain unclear, ask for a screenshot of the relevant bars.
 
 ### Images
 
@@ -156,16 +164,17 @@ This is the start of the Ramble On table. Animation bars 1–4 are bars 5–8 of
 3. Account for the full span of each measure, including silence before the first attack and after the last note. Check the pickup and final boundary separately. Mark every attack, tied continuation, and rest. Equal pitches can be separate attacks or one sustain. A tab row with repeated fret numbers does not settle the question without the source's rhythm notation.
 4. Confirm tuning and physical string order from the source. Translate string numbering to the app's zero-based high-side-to-low-side rows. Compute sounding MIDI as open-string MIDI plus fret, then check against the score's sounding pitch or a known recording anchor. Check alternate tuning, octave conventions, capo-relative numbering, and the range of the instrument. A pitch can be playable in several places. If the original fingering is unknown, label any chosen position as suggested and get agreement if position is essential.
 
-When the decisions are made, copy the decided rows into a plain text file, such as `.verify\research-song\evidence.txt`, for the [evidence check](#9-verify-source-to-json-and-json-to-playback).
+When the decisions are made, write the sourced tempo and meter, then the decided rows, to a plain text file such as `.verify\research-song\evidence.txt`. The first line other than blanks or `#` comments must be `@tempo <BPM> <beat-unit> <meter>`. Use a positive decimal BPM and a beat unit expressed as a fraction of a whole note. `@tempo 98 1/4 4/4` means 98 quarter notes per minute in 4/4. `@tempo 80 3/8 6/8` means 80 dotted quarters per minute in 6/8. Take these values from the source rather than from the candidate JSON. If the marked beat cannot divide a bar into a whole number of tempo beats, choose a compatible beat unit and record the conversion in the evidence notes. Add the header to any older evidence file before checking it again. [Evidence check](#9-verify-source-to-json-and-json-to-playback)
 
 ```text
 # bar offset length string fret pitch   (beats; string 0 is the highest; "-" marks a rest)
+@tempo 98 1/4 4/4
 1 0    1/2  2 7  E2
 1 1/2  1    - -
 1 3/2  5/2  1 9  B2
 ```
 
-Write one row per notated event in playing order, rests included. Offsets and lengths are in beats and may be fractions. The string is the app's index. The pitch is optional: when given, write the sounding pitch you read from the notation, with `#` or `b`, such as `F#3`, and the check compares it with the string and fret. A tie is one row with the combined length. If a note sounds shorter than its written value, as with staccato, give its sounding length and add a rest for the remainder.
+Write events in playing order and include rests. Offsets and lengths are in units of the declared tempo beat and may be fractions. The string is the app's index. When the source supplies the sounding pitch, record it with `#` or `b`, such as `F#3`, so the check can compare it with the string and fret. For a tie within a bar, write one row with the combined length. If a note sounds shorter than its written value, as with staccato, give its sounding length and add a rest for the remainder.
 
 ## 6. Resolve disagreements between sources
 
@@ -178,7 +187,7 @@ When two sources differ, prefer, in this order:
 3. an official edition over a fan transcription
 4. the reading a third source supports, even a pitch-only tab when the question is whether a note is there
 
-The user's ear outranks every transcription. If an audible difference remains open, save the better-supported version, keep the other as a second JSON file in the research folder, and give the user a precise listening check with an offer to swap. Record each decision and its reason in the evidence record and in the report.
+When the evidence resolves a difference, record the chosen reading and its reason in the evidence record and report. If a material audible difference remains unresolved, keep both candidates in the research folder. Give the user a precise listening check and ask which reading to use or whether to save a labeled approximation. Wait for their answer before saving either one or replacing a saved entry.
 
 The two Ramble On editions agreed on all 16 onsets and differed in two places. For the notes on beat 1 of bars 1–3, the official edition writes eighths followed by two eighth rests, and Bonedo writes quarters followed by an eighth rest. The animation follows the official edition's more detailed reading. At the end of bar 2, the official edition has a C♯ that Bonedo writes only in the verse. The official edition appears to write the verse as a repeat of the intro figure, so a verse note may have ended up in its intro. Bonedo notates the intro separately without the C♯, and a pitch tab agrees, so the animation leaves it out. A second file with the C♯ was kept, and the user was told where to listen.
 
@@ -230,15 +239,15 @@ Ticks `[0,2)`, `[4,6)`, and `[8,10)` are silent. The first, unsourced attempt pl
 
 ## 9. Verify source to JSON and JSON to playback
 
-**Run the evidence check.** The `research:check` command parses the candidate with the app's own Parser, without touching the library. It checks that every bar of the evidence file adds up, that every attack in the JSON matches the evidence in onset, length, string, and fret, and that each string and fret sounds the pitch you read. Then it prints the parsed timeline, ends with `PASS` or a `MISMATCHES` list, and exits with code 1 on any mismatch. Build first with `npm.cmd run build` if `dist/` is missing or out of date, and run the check again after any change to the JSON or the evidence.
+**Run the evidence check.** The `research:check` command parses the candidate with the app's own Parser. It compares the candidate's BPM with the evidence header and calculates beats per bar from the source meter divided by the beat unit. It checks each bar's total and every attack's onset, length, string, and fret. When an evidence row gives a pitch, it checks that the string and fret sound that pitch. It prints the parsed timeline, ends with `PASS` or a `MISMATCHES` list, and exits with code 1 on a mismatch. You can run it before saving to the library. Build first with `npm.cmd run build` if `dist/` is missing or out of date, and run the check again after any change to the JSON or the evidence.
 
 ```powershell
 npm.cmd run --silent research:check -- .verify\research-song\candidate.json .verify\research-song\evidence.txt
 ```
 
-A Parser error means the JSON breaks the [specification](json-specification-v1.md). Each line under `MISMATCHES` names the evidence line it concerns. Reread the source to decide which side is wrong. Never edit the evidence just to match the JSON.
+A Parser error means the JSON breaks the [specification](json-specification-v1.md). Mismatch messages identify the header, evidence line, or bar involved. Reread the source to decide which side is wrong. Keep the evidence independent of the candidate JSON.
 
-**Audit against the original evidence.** The check proves the conversion. Only a second reading of the source proves the evidence. Reread the source measure by measure. Compare the played order and bar boundaries, then the sounding MIDI, string, fret, onset, length, and following silence. Recheck the most likely failures in detail, including repeated pitches, pickups, alternate endings, ties, syncopations, rests, and fast fills.
+**Audit against the original evidence.** A pass shows that the candidate agrees with the evidence file. Reread the source measure by measure to check the evidence itself. Compare the played order and bar boundaries, then the sounding MIDI, string, fret, onset, length, and following silence. Recheck the most likely failures in detail, including repeated pitches, pickups, alternate endings, ties, syncopations, rests, and fast fills.
 
 **Read the timeline.** Check the bar and attack counts, the opening and final events, the silences, the absolute times, and the total duration against your landmarks. The Parser can accept a well-formed score with the wrong rhythm.
 

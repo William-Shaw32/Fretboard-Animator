@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import type { Passage } from "./renderer/score.js" with { "resolution-mode": "import" };
 
 const usage = "Expected: research:check -- <animation.json> <evidence.txt>";
+const tempoHeader = /^@tempo (\d+(?:\.\d+)?) ([1-9]\d*)\/([1-9]\d*) ([1-9]\d*)\/([1-9]\d*)$/;
+const tempoExample = "@tempo 98 1/4 4/4";
 const names = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
 const letters: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const accidentals: Record<string, number> = { "#": 1, b: -1, "": 0 };
@@ -29,13 +31,42 @@ interface EvidenceRow {
 }
 
 /**
- * Checks that every bar of the evidence adds up and that the passage's attacks match it.
- * Evidence rows are `bar offset length string fret [pitch]`, in beats, with "-" for the string and fret of a rest.
+ * Checks the evidenced tempo and bar length, then compares the evidence rows with the passage's attacks.
+ * The first meaningful line is `@tempo BPM beat-unit meter`. Event rows are in units of that tempo beat.
  * Returns the problems found; an empty list means the passage matches.
  */
 export function checkEvidence(passage: Passage, evidenceText: string): string[] {
+  const [header, ...eventLines] = evidenceText.split(/\r?\n/)
+    .map((text, index) => ({ line: index + 1, cols: text.trim().split(/\s+/) }))
+    .filter(({ cols }) => cols[0] && !cols[0].startsWith("#"));
+  if (header?.cols[0] !== "@tempo") {
+    return [`Start the evidence file with an @tempo header, for example ${tempoExample}.`];
+  }
+  const duplicateHeader = eventLines.find(({ cols }) => cols[0] === "@tempo");
+  if (duplicateHeader) return [`evidence line ${duplicateHeader.line}: only one @tempo header is allowed.`];
+
+  const where = `evidence line ${header.line}`;
+  const tempo = tempoHeader.exec(header.cols.join(" "));
+  const bpm = Number(tempo?.[1]);
+  if (!tempo || !Number.isFinite(bpm) || bpm <= 0) {
+    return [`${where}: @tempo requires a positive decimal BPM, a beat-unit fraction, and a meter, for example ${tempoExample}.`];
+  }
+  const [, , beatNumerator, beatDenominator, meterNumerator, meterDenominator] = tempo;
+  const barLength = BigInt(meterNumerator) * BigInt(beatDenominator);
+  const beatLength = BigInt(meterDenominator) * BigInt(beatNumerator);
+  const meter = `${meterNumerator}/${meterDenominator}`;
+  const beatUnit = `${beatNumerator}/${beatDenominator}`;
+  if (barLength % beatLength !== 0n) {
+    return [`${where}: ${meter} does not contain a whole number of ${beatUnit} tempo beats per bar. Choose a beat unit that divides the bar and convert the BPM to that unit.`];
+  }
+
   const tpb = passage.ticksPerBeat;
   const problems: string[] = [];
+  if (bpm !== passage.bpm) problems.push(`${where}: ${bpm} BPM from the evidence, JSON has ${passage.bpm} BPM.`);
+  const expectedBeatsPerBar = barLength / beatLength;
+  if (expectedBeatsPerBar !== BigInt(passage.beatsPerBar)) {
+    problems.push(`${where}: ${meter} and a ${beatUnit} beat imply ${expectedBeatsPerBar} beats per bar, JSON has ${passage.beatsPerBar}.`);
+  }
   const toTicks = (text: string | undefined, where: string): number => {
     const [n, d = 1] = String(text).split("/").map(Number);
     const ticks = (n / d) * tpb;
@@ -43,9 +74,7 @@ export function checkEvidence(passage: Passage, evidenceText: string): string[] 
     return Math.round(ticks);
   };
 
-  const evidence: EvidenceRow[] = evidenceText.split(/\r?\n/)
-    .map((text, index) => ({ line: index + 1, cols: text.trim().split(/\s+/) }))
-    .filter(({ cols }) => cols[0] && !cols[0].startsWith("#"))
+  const evidence: EvidenceRow[] = eventLines
     .map(({ line, cols: [bar, offset, length, string, fret, pitch] }) => {
       const where = `evidence line ${line}`;
       return { where, bar: Number(bar), onset: toTicks(offset, where), length: toTicks(length, where),
@@ -95,7 +124,7 @@ async function main(): Promise<void> {
     return { bar: index + 1, beat: 1 + tick / tpb, tick, length, string: `${string} (${spell(open)})`,
       fret, pitch: spell(open + fret), start: +start.toFixed(3), end: +end.toFixed(3) };
   })));
-  console.log(problems.length ? `MISMATCHES:\n${problems.join("\n")}` : "PASS: every bar adds up and every attack matches the evidence.");
+  console.log(problems.length ? `MISMATCHES:\n${problems.join("\n")}` : "PASS: tempo, beats per bar, and attacks match the evidence.");
   process.exitCode = problems.length ? 1 : 0;
 }
 

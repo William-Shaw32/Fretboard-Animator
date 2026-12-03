@@ -21,6 +21,7 @@ const score = JSON.stringify({
   ],
 });
 const evidence = `# bar offset length string fret pitch
+@tempo 98 1/4 4/4
 1 0    1/2  2 7  E2
 1 1/2  1    - -
 1 3/2  5/2  1 9  B2
@@ -36,11 +37,53 @@ const evidence = `# bar offset length string fret pitch
 2 7/2  1/2  1 11 C#3
 `;
 const passage = readPassageJson(score);
+const wrongTempoScore = JSON.stringify({ ...JSON.parse(score), bpm: 102 });
 const edit = (from, to) => evidence.replace(from, to);
 
 test("matching evidence passes", () => {
   assert.deepEqual(checkEvidence(passage, evidence), []);
   assert.deepEqual(checkEvidence(passage, evidence.replace(/\n/g, "\r\n")), []);
+  assert.deepEqual(checkEvidence(passage, `\n${evidence}`), []);
+});
+
+test("sourced tempo catches a wrong playback speed with matching beat-space events", () => {
+  const problems = checkEvidence(readPassageJson(wrongTempoScore), evidence);
+  assert.equal(problems.length, 1, problems.join("\n"));
+  assert.match(problems[0], /\b98\b.*BPM.*\b102\b/i);
+});
+
+test("the tempo beat and meter determine beats per bar", () => {
+  const compoundScore = readPassageJson(JSON.stringify({
+    ...JSON.parse(score), bpm: 80.5, beatsPerBar: 2, ticksPerBeat: 3,
+    bars: [[[0, 1, 3, 0], [5, 1, 3, 3]]],
+  }));
+  const compoundEvidence = `@tempo 80.5 3/8 6/8
+1 0   1/3 3 0 E1
+1 1/3 4/3 - -
+1 5/3 1/3 3 3 G1
+`;
+  assert.deepEqual(checkEvidence(compoundScore, compoundEvidence), []);
+  for (const meterAndBeat of ["1/4 6/8", "3/8 9/8", "1/2 6/8"]) {
+    const problems = checkEvidence(compoundScore, compoundEvidence.replace("3/8 6/8", meterAndBeat));
+    assert.ok(problems.some(problem => /beat|meter/i.test(problem)), problems.join("\n"));
+  }
+});
+
+test("evidence requires one valid tempo header before its event rows", () => {
+  const header = "@tempo 98 1/4 4/4\n";
+  for (const invalid of [
+    evidence.replace(header, ""),
+    evidence.replace(header, header.repeat(2)),
+    evidence.replace(header, "") + header,
+    evidence.replace(header, "@tempo 0 1/4 4/4\n"),
+    evidence.replace(header, "@tempo 9.8e1 1/4 4/4\n"),
+    evidence.replace(header, "@tempo 98 1/0 4/4\n"),
+    evidence.replace(header, "@tempo 98 1/4 0/4\n"),
+    evidence.replace(header, "@tempo 98 1/4\n"),
+  ]) {
+    const problems = checkEvidence(passage, invalid);
+    assert.ok(problems.some(problem => /@tempo|tempo header/i.test(problem)), problems.join("\n"));
+  }
 });
 
 test("bars that don't add up are reported", () => {
@@ -52,26 +95,27 @@ test("bars that don't add up are reported", () => {
 test("wrong onsets, lengths, positions, and pitches are reported", () => {
   // A note held through its rest has the right count and bar length, but the wrong rhythm.
   const held = checkEvidence(passage, edit("1 0    1/2  2 7  E2\n1 1/2  1    - -", "1 0    3/2  2 7  E2"));
-  assert.deepEqual(held, ["evidence line 2: expected [0,6,2,7] in bar 1, JSON has [0,2,2,7]"]);
+  assert.deepEqual(held, ["evidence line 3: expected [0,6,2,7] in bar 1, JSON has [0,2,2,7]"]);
   assert.ok(checkEvidence(passage, edit("1 3/2  5/2  1 9  B2", "1 3/2  5/2  1 9  B3"))
-    .includes("evidence line 4: string 1 fret 9 sounds B2, not B3"));
+    .includes("evidence line 5: string 1 fret 9 sounds B2, not B3"));
   assert.ok(checkEvidence(passage, edit("2 5/2  1/4  1 7", "2 5/2  1/4  2 12"))
-    .some((p) => p.startsWith("evidence line 10: expected [10,1,2,12]")));
+    .some((p) => p.startsWith("evidence line 11: expected [10,1,2,12]")));
   assert.ok(checkEvidence(passage, edit("2 7/2  1/2  1 11 C#3", "2 7/2  1/2  - -"))
     .includes("bar 2: 6 attacks in the evidence, 7 in the JSON"));
 });
 
 test("off-grid values and stray bars are reported", () => {
   assert.ok(checkEvidence(passage, edit("1 1/2  1    - -", "1 1/2  2/3  - -"))
-    .includes('evidence line 3: "2/3" beats is not on the 4-tick grid'));
+    .includes('evidence line 4: "2/3" beats is not on the 4-tick grid'));
   assert.ok(checkEvidence(passage, `${evidence}3 0 4 - -\n`)
-    .includes("evidence rows for bars the JSON doesn't have: evidence line 15"));
+    .includes("evidence rows for bars the JSON doesn't have: evidence line 16"));
 });
 
 test("the command prints the timeline and sets its exit code", () => {
   const dir = mkdtempSync(join(tmpdir(), "research-check-"));
   try {
     writeFileSync(join(dir, "score.json"), score);
+    writeFileSync(join(dir, "wrong-tempo.json"), wrongTempoScore);
     writeFileSync(join(dir, "evidence.txt"), evidence);
     writeFileSync(join(dir, "wrong.txt"), edit("1 3/2  5/2", "1 3/2  2"));
     const run = (...args) => spawnSync(process.execPath, [command, ...args], { encoding: "utf8" });
@@ -80,11 +124,15 @@ test("the command prints the timeline and sets its exit code", () => {
     assert.equal(pass.status, 0, pass.stderr);
     assert.match(pass.stdout, /attacks: 9/);
     assert.match(pass.stdout, /'C#3'/);
-    assert.match(pass.stdout, /PASS: every bar adds up/);
+    assert.match(pass.stdout, /PASS:/);
 
     const fail = run(join(dir, "score.json"), join(dir, "wrong.txt"));
     assert.equal(fail.status, 1);
     assert.match(fail.stdout, /MISMATCHES:\n.*bar 1: the evidence fills 3.5 of 4 beats/);
+
+    const wrongTempo = run(join(dir, "wrong-tempo.json"), join(dir, "evidence.txt"));
+    assert.equal(wrongTempo.status, 1, wrongTempo.stderr);
+    assert.match(wrongTempo.stdout, /MISMATCHES:\n.*\b98\b.*BPM.*\b102\b/i);
 
     const usage = run(join(dir, "score.json"));
     assert.equal(usage.status, 1);
