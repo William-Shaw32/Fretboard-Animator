@@ -17,7 +17,7 @@ Read this guide with the [JSON Specification](json-specification-v1.md), for wha
 3. **Read the evidence yourself.** Open the PDF, image, or page and read the notes directly. A summary from a fetch tool, subagent, or search result is a lead, not evidence. "I couldn't open the PDF" describes the tool, not the source: download the file and read it locally.
 4. **Follow each site's access rules.** Check them before any automated download. A block, login wall, paywall, CAPTCHA, or access-policy message ends that route. Don't work around it.
 5. **Write the evidence table before the JSON.** Then check the JSON against it with the [evidence check](#9-verify-source-to-json-and-json-to-playback).
-6. **Decide, then disclose.** When sources disagree or a detail is unclear, pick the best-supported reading using [section 6](#6-resolve-disagreements-between-sources), save it, and list each decision and its alternative in the report with a listening check.
+6. **Synthesize, decide, and disclose.** Compare independent sources and aim to use at least three when that many good sources are available. When sources disagree or a detail is unclear, pick the best-supported reading using [section 6](#6-resolve-disagreements-between-sources), save it, and list each decision and its alternative in the report with a listening check.
 7. **Say what the library plays.** After every save or removal, tell the user which entry the app now plays. If you only propose a change, say plainly that nothing was saved and the app still plays the old version.
 
 ## Quick procedure
@@ -25,11 +25,11 @@ Read this guide with the [JSON Specification](json-specification-v1.md), for wha
 Before starting each step, open and reread its section.
 
 1. [Identify the recording and passage](#1-identify-the-recording-and-passage): the release, part, section, and a landmark at each end.
-2. [Find sources that show the rhythm](#2-find-sources-that-show-the-rhythm), ideally two independent ones.
+2. [Find sources that show the rhythm](#2-find-sources-that-show-the-rhythm) and aim to use at least three good independent sources when available.
 3. [Get and read the sources](#3-get-and-read-the-sources): check access rules, download each file, and read it directly.
 4. [Read notation and tab carefully](#4-read-notation-and-tab-carefully). Every bar must add up.
 5. [Write a bar-by-bar evidence table](#5-write-a-bar-by-bar-evidence-table) with a column for each source.
-6. [Resolve disagreements](#6-resolve-disagreements-between-sources) field by field, and decide anything still open by best judgment.
+6. [Synthesize the sources](#6-resolve-disagreements-between-sources) field by field, and decide anything still open by best judgment.
 7. [Convert the evidence to v1 JSON](#7-convert-the-evidence-to-v1-json). Compare tricky rhythms with the [worked checks](#8-worked-rhythm-checks).
 8. [Verify](#9-verify-source-to-json-and-json-to-playback): run the evidence check, reread the source, and read the timeline.
 9. Before saving, scan the [problems to anticipate](#11-problems-to-anticipate), then reread the [rules](#rules-for-every-animation) and confirm each one is met. If one can't be met, decide how to proceed and state it in the report.
@@ -62,9 +62,9 @@ Look for a source with complete rhythm for the right part and passage: a publish
 | MIDI or other event export | Onsets, releases, and tempo when their units, track, and playback order are understood. MIDI pitches alone leave fingering unresolved. |
 | Tempo databases, commentary, chord charts, and search summaries | Leads, likely feel, and broad sanity checks. These can point to the right excerpt or flag a tempo problem. |
 
-Seek an independent check for the hardest or most consequential bars. Reposted transcriptions and a score paired with its own MIDI or tab playback share one source. A pitch-only tab can corroborate pitches and positions while supplying no independent rhythm check. One complete readable transcription tied to the correct recording can support a **source-faithful** result. Report recording comparisons only for landmarks you actually heard or inspected with suitable tools.
+Read the full excerpt in the strongest rhythmic source, then use the other sources to check the evidence they can establish. Start with the passage boundaries, changes between repeated figures, and bars with tricky timing or techniques. Expand the comparison where those checks reveal meaningful discrepancies. Reposted transcriptions and a score paired with its own MIDI or tab playback share one source. A pitch-only tab can corroborate pitches and positions. To corroborate rhythm, use a source that shows timing. Report recording comparisons only for landmarks you actually heard or inspected with suitable tools.
 
-Stop searching when two independent sources agree on every onset in the passage, or when one complete, readable transcription of the right recording covers it and matches your landmarks. If a thorough search finds no rhythm for the exact passage, follow rule 2. If it finds no rhythm for the figure at all, report that the research failed, name the exact measures, and say what source would settle them.
+Stop searching when the full passage is supported and you have compared three good independent sources where available. If fewer are available after a focused search, proceed with the strongest evidence you can read and report what remained uncorroborated. One complete readable transcription tied to the correct recording can support a **source-faithful** result in that case. If a thorough search finds no rhythm for the exact passage, follow rule 2. If it finds no rhythm for the figure at all, report that the research failed, name the exact measures, and say what source would settle them.
 
 ## 3. Get and read the sources
 
@@ -181,9 +181,19 @@ Write events in playing order and include rests. Offsets and lengths are in unit
 
 ## 6. Resolve disagreements between sources
 
-Compare sources field by field and bar by bar: whether a note is there at all, its onset, its length, its pitch, and its position. Use the closest evidence for each claim. Never average two rhythms, or combine two readings into one that neither source shows.
+### Build one reading from several sources
 
-When two sources differ, prefer, in this order:
+1. **Align the passage before comparing notes.** Identify the recording, instrument, and repeat pass in each source. Map the source measures to the animation bars. Check the first and last downbeats and a distinctive feature inside the excerpt, such as a fill or chord change. Inspect the neighboring bars where available. Video introductions, slowed play-alongs, pickups, and different bar numbering can shift the apparent match. Use the musical landmarks and order of events to match the passage, and record each source's own timestamps separately from the recording timestamps.
+2. **Read the complete excerpt in the most detailed rhythmic source.** For a PDF, render the pages containing the requested measures and enlarge unclear notation. For a play-along that shows the score in the video, pause and enlarge the notation, then move through the excerpt in overlapping views. Check the current measure number and read the stems, beams, dots, rests, and tie endpoints directly. For a structured file, select the correct instrument track and inspect the beat unit, active tempo and meter, tuning, and playback order. Check for tempo markings in other tracks before treating a file's opening tempo as the excerpt tempo.
+3. **Give each independent source a job.** Use additional sources for the fields they can support, such as checking rhythm and rests in a second score, fingering in a tab, or the tempo and tuning in a structured file. A source can be strong on one detail and weak on another. Two copies of a score, or a score and its own playback export, count as one reading. Mark fields a source leaves open instead of treating silence on the page as agreement.
+4. **Start the cross-check where it can change the result.** Compare the opening and ending, transitions and fills, and spots with repeated notes, ties, rests, or unusual fingerings. Compare each attack's presence, onset, length, sounding pitch, and string and fret. Give particular attention to where notes stop and where the next attack starts. A long sustain, a shorter note followed by a rest, and two attacks on the same pitch can sound very different. When a spot differs materially, compare the whole bar and the adjacent phrase boundary so the timing and positions remain coherent.
+5. **Choose a supported reading for each difference.** Use the priorities below and record which source supplied the chosen detail and why. You can take note lengths from one source and fingering from another when the attacks align and the positions produce the same sounding pitches. When the attacks themselves differ, choose a coherent reading for that phrase and compare how it leads into the next bar. Avoid averaging durations or splicing conflicting fragments into a phrase that no source supports. A third source is most useful when it can distinguish the readings on the field in dispute.
+6. **Finish the evidence table before converting.** Keep each source's reading beside the decision, with a measure or video timestamp for significant differences. Account for every beat, including rests and tied continuations. Record articulations separately from how the app will represent them. If a score marks staccato without an exact sounding length, state the basis for the length you encode. If you omit an unpitched mute that v1 cannot render, preserve its time as a gap. Use the [stopping rule](#2-find-sources-that-show-the-rhythm) once the full passage is supported. Spend additional time on open questions that can materially change what the user hears or practices.
+7. **Verify the transcription and the playback separately.** Reread the decisive bars against the source before checking the JSON against the evidence table with `research:check`. Inspect the parsed timeline at those same landmarks, including the end of the excerpt. For a redo, compare the revised events with the saved score so you can report what actually changed, then verify the stored replacement as described in [section 10](#10-save-replace-and-report). Report the fields still uncertain, the format approximations, and whether you compared against the recording directly.
+
+### Choose between conflicting readings
+
+When sources differ, prefer, in this order:
 
 1. the source that notates this exact pass, over a figure reused for several passes
 2. the source with more detail at that spot, such as rests, articulations, and techniques
@@ -279,7 +289,7 @@ To replace an entry the user asked you to redo:
 Tell the user:
 
 - the recording, part, and section, with the animation's bars, the source measures, and the approximate timestamps
-- which source supplied the rhythm, the positions, and the tempo
+- which sources supplied or corroborated the rhythm, the positions, and the tempo, and what remained uncorroborated if fewer than three good sources were available
 - each decision where sources differed, and each detail not encoded, such as a grace note or slide
 - the checks you actually ran
 - any rule in this guide you couldn't meet, and why

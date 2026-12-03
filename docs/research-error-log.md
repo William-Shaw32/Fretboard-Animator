@@ -18,6 +18,18 @@ Add an entry whenever the user finds an error in a saved animation, or whenever 
 
 ---
 
+## 2026-12-03: The Lemon Song, first bridge chorus (Codex)
+
+**What was asked:** John Paul Jones' bass from the start of the bridge through one full 12-bar progression on `Led Zeppelin II`, approximately 2:58–3:31 on Spotify.
+
+**What went wrong:** A minor transcription mismatch. The user found the first animation broadly good and heard a few differences. Both CoverSolutions and Bass Tabs By Jason showed a quarter-note opening E followed by a rest, where the first animation held the E for two beats. The video scores also showed gaps and shorter attacks in the turnaround.
+
+**Root cause:** The first pass took the notes and timing from a single Guitar Pro transcription. The other sources helped locate the bridge. An independent check of the opening and turnaround would have caught the differences in note lengths and rests.
+
+**Fix:** The revised animation uses the CoverSolutions rhythm and positions, checked against Bass Tabs By Jason and the Guitar Pro file, and keeps the Guitar Pro tempo of 88 BPM. It restores the opening and turnaround rests and revises notes and attacks across the chorus. The user found the revision much better. The check compared the transcriptions directly. The recording comparison is still open.
+
+**Rule:** [Build one reading from several sources](research-guide.md#build-one-reading-from-several-sources). Cross-check written rests, repeated attacks, and transition bars against independent transcriptions before using the evidence check to verify the chosen reading.
+
 ## 2026-12-03: Ramble On, bass entry (Claude)
 
 **What was asked:** Led Zeppelin, "Ramble On" (*Led Zeppelin II*), John Paul Jones' bass from where it enters (about 0:10 on Spotify) until the line repeats (about 0:20).
