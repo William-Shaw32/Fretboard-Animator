@@ -30,7 +30,7 @@ The renderer runs sandboxed with `contextIsolation` and no Node integration. Any
 
 Use the [Fretboard Animator JSON Specification](docs/json-specification-v1.md) when generating, reviewing, or interpreting score data. It defines the v1 field grammar, timing and tuning, example files, and the distinction between strict authoring rules and the current Parser.
 
-Follow the [JSON specification maintenance guide](docs/json-specification-maintenance.md) when changing the format or its interpretation. Check compatibility and related rules, then exercise the change with real JSON examples and the relevant validation or playback path.
+Always read the [JSON specification maintenance guide](docs/json-specification-maintenance.md) before editing any Fretboard Animator JSON specification or changing how the format is interpreted. Follow the guide, including its compatibility, cross-rule, and example-based verification checks.
 
 Keep one shared validation pipeline for the player, importer, library, and future MCP save tool. Keep older format versions loadable when adding new musical features.
 
