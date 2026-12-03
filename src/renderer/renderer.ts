@@ -1,0 +1,218 @@
+import { PassagePlayer } from "./audio.js";
+import { FretboardView, type FretboardMode } from "./fretboard.js";
+import { noteAt, readPassage, type Passage, type TimedNote } from "./score.js";
+
+function required<T extends HTMLElement>(id: string): T {
+  const element = document.getElementById(id);
+  if (!element) throw new Error(`Missing interface control: ${id}`);
+  return element as T;
+}
+
+function updateText(id: string, value: string): void {
+  const element = document.getElementById(id);
+  if (element) element.textContent = value;
+}
+
+function formatTime(seconds: number): string {
+  const total = Math.floor(seconds + 0.001);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
+function mount(passage: Passage): void {
+  const canvas = required<HTMLCanvasElement>("fretboard");
+  const playButton = required<HTMLButtonElement>("play-button");
+  const replayButton = required<HTMLButtonElement>("replay-button");
+  const progress = required<HTMLInputElement>("progress");
+  const playLabel = required("play-label");
+  const elapsed = required("elapsed");
+  const barReadout = required("bar-readout");
+  const noteReadout = required("note-readout");
+  const status = required("transport-status");
+  const fitButton = required<HTMLButtonElement>("fit-button");
+  const fullButton = required<HTMLButtonElement>("full-button");
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const view = new FretboardView(canvas, {
+    strings: passage.tuning,
+    fretCount: passage.fretCount,
+    usedFrets: passage.notes.map(note => note.fret)
+  });
+
+  updateText("piece-title", passage.title);
+  updateText("piece-credit", passage.artist);
+  const instrument = passage.performer ? `${passage.performer} on ${passage.instrument.toLowerCase()}` : passage.instrument;
+  updateText("piece-detail", `${instrument} · ${passage.bpm} BPM`);
+  updateText("piece-range", [passage.section, passage.recordingRange].filter(Boolean).join(" · "));
+  updateText("tuning-readout", [...passage.tuning].reverse().map(string => string.name).join(" · "));
+  updateText("duration", formatTime(passage.duration));
+  canvas.setAttribute("aria-label", `${passage.tuning.length}-string ${passage.instrument.toLowerCase()} fretboard`);
+
+  const player = new PassagePlayer(passage, () => {
+    updateTransport();
+    refresh();
+    status.textContent = "Playback finished.";
+  });
+
+  let frameId = 0;
+  let starting = false;
+  let scrub: { pointerId: number; resume: boolean } | undefined;
+  let shownNote: TimedNote | undefined;
+  let shownBar = 0;
+  let shownTime = "";
+  let shownTick = -1;
+  let shownAttack = 0;
+
+  function updateTransport(): void {
+    playButton.disabled = starting;
+    replayButton.disabled = starting;
+    playLabel.textContent = player.playing ? "Pause" : "Play";
+    playButton.setAttribute("aria-label", player.playing ? "Pause" : "Play");
+    playButton.querySelector("[data-play-icon]")?.toggleAttribute("hidden", player.playing);
+    playButton.querySelector("[data-pause-icon]")?.toggleAttribute("hidden", !player.playing);
+  }
+
+  function render(): void {
+    const position = player.position;
+    const ratio = position / passage.duration;
+    const progressTick = Math.round(ratio * Number(progress.max));
+    if (shownTick !== progressTick) {
+      shownTick = progressTick;
+      progress.valueAsNumber = progressTick;
+      progress.style.setProperty("--progress-fill", `${ratio * 100}%`);
+    }
+    const time = formatTime(position);
+    if (shownTime !== time) {
+      shownTime = time;
+      elapsed.textContent = time;
+      progress.setAttribute("aria-valuetext", `${time} of ${formatTime(passage.duration)}`);
+    }
+    const bar = Math.min(passage.bars.length, Math.floor(position / passage.barDuration + 1e-8) + 1);
+    if (shownBar !== bar) {
+      shownBar = bar;
+      barReadout.textContent = `${String(bar).padStart(2, "0")} / ${String(passage.bars.length).padStart(2, "0")}`;
+    }
+    const note = noteAt(passage, position);
+    const attack = note && player.playing && !reduceMotion.matches
+      ? Math.max(0, 1 - (position - note.start) / 0.105)
+      : 0;
+    if (shownNote !== note || shownAttack !== attack) {
+      view.setNote(note, attack);
+      shownAttack = attack;
+    }
+    if (shownNote !== note) {
+      shownNote = note;
+      noteReadout.textContent = note
+        ? `${note.pitch}${note.octave} · ${passage.tuning[note.string].name} string · ${note.fret === 0 ? "Open" : `Fret ${note.fret}`}`
+        : "—";
+    }
+  }
+
+  function animate(): void {
+    frameId = 0;
+    refresh();
+  }
+
+  function refresh(): void {
+    render();
+    if (player.playing && !frameId) frameId = requestAnimationFrame(animate);
+    if (!player.playing && frameId) {
+      cancelAnimationFrame(frameId);
+      frameId = 0;
+    }
+  }
+
+  async function play(): Promise<void> {
+    if (starting) return;
+    starting = true;
+    updateTransport();
+    try {
+      await player.play();
+      if (player.playing) {
+        status.classList.add("sr-only");
+        status.textContent = "Playing.";
+      }
+    } catch (error) {
+      status.classList.remove("sr-only");
+      status.textContent = "Audio playback could not start.";
+      console.error(error);
+    } finally {
+      starting = false;
+      updateTransport();
+      refresh();
+    }
+  }
+
+  function togglePlayback(): void {
+    if (player.playing) {
+      player.pause();
+      status.textContent = "Paused.";
+      updateTransport();
+      refresh();
+    } else {
+      void play();
+    }
+  }
+
+  function setView(mode: FretboardMode): void {
+    view.setMode(mode);
+    canvas.dataset.view = mode;
+    fitButton.setAttribute("aria-pressed", String(mode === "fit"));
+    fullButton.setAttribute("aria-pressed", String(mode === "full"));
+  }
+
+  playButton.addEventListener("click", togglePlayback);
+  replayButton.addEventListener("click", () => {
+    player.seek(0);
+    void play();
+  });
+  fitButton.addEventListener("click", () => setView("fit"));
+  fullButton.addEventListener("click", () => setView("full"));
+  document.addEventListener("keydown", event => {
+    if (event.code !== "Space" || event.repeat || event.altKey || event.ctrlKey || event.metaKey ||
+        (event.target instanceof HTMLElement && event.target.closest("button, input, a, textarea, select, [contenteditable]"))) return;
+    event.preventDefault();
+    togglePlayback();
+  });
+
+  progress.addEventListener("pointerdown", event => {
+    if (event.button !== 0 || scrub) return;
+    scrub = { pointerId: event.pointerId, resume: player.playing };
+    player.pause();
+    updateTransport();
+    refresh();
+  });
+  progress.addEventListener("input", () => {
+    player.seek(progress.valueAsNumber / Number(progress.max) * passage.duration);
+    updateTransport();
+    refresh();
+  });
+  function finishScrub(event: PointerEvent): void {
+    if (!scrub || scrub.pointerId !== event.pointerId) return;
+    const { resume } = scrub;
+    scrub = undefined;
+    if (resume && player.position < passage.duration) void play();
+  }
+  window.addEventListener("pointerup", finishScrub);
+  window.addEventListener("pointercancel", finishScrub);
+
+  setView("fit");
+  updateTransport();
+  refresh();
+}
+
+async function load(): Promise<void> {
+  const status = required("transport-status");
+  try {
+    const response = await fetch(new URL("./t-bone-shuffle.json", import.meta.url));
+    if (!response.ok) throw new Error("Could not read the bundled animation.");
+    mount(readPassage(await response.json()));
+    status.textContent = "Ready";
+  } catch (error) {
+    status.classList.remove("sr-only");
+    status.textContent = "The animation could not be loaded.";
+    required<HTMLButtonElement>("play-button").disabled = true;
+    required<HTMLButtonElement>("replay-button").disabled = true;
+    console.error(error);
+  }
+}
+
+void load();
