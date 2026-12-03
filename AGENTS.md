@@ -40,6 +40,24 @@ The user studies these animations to learn how great players play, so every note
 - Don't ask the user to review sheet music, tabs, or candidate readings. Resolve conflicts with your best judgment, save the animation, and disclose each judgment call in the report.
 - When the user finds a research error, add it to the log.
 
+## Animation requests in chat
+
+In this project, a request to open the form, interface, or animation request form means the [saved animation request form](docs/animation-request-form.html) unless the user names a different form. Match the intent in ordinary language. For example, “bring up the form,” “show me the form,” “open the animation form,” “pull up the interface,” and “let me fill out an animation request” all work.
+
+Read the saved file from the repository before selecting any visual from the current chat. Render that exact file inline using the Visualize skill, copying it unchanged to the current chat's visualization directory if needed. Use the saved file even if the chat most recently showed a different visual. Show all seven fields together. If the inline form is unavailable, explain the limitation before offering another format.
+
+The form shows these fields in order:
+
+1. Song Name
+2. Artist / Band
+3. Instrument, with Guitar and Bass as the choices
+4. Section Description (optional)
+5. Start Timestamp (optional)
+6. End Timestamp (optional)
+7. Special Instructions (optional)
+
+Song Name, Artist / Band, and Instrument are required. Accept timestamps in minutes and seconds, such as 0:30 or 4:10. Use any supplied description and timestamps together to locate the passage. When the description and both timestamps are empty, treat it as a whole-song request. A single timestamp without a description sets one boundary, with the other at the beginning or end of the recording. With a description, use it to locate any missing boundary. Include any Special Instructions in the submitted request.
+
 ## Passage JSON
 
 Use the [Fretboard Animator JSON Specification](docs/json-specification-v1.md) when generating, reviewing, or interpreting score data. It defines the v1 field grammar, timing, tuning, and examples.

@@ -1,0 +1,156 @@
+<form id="animation-request-form" aria-label="Animation request">
+  <div class="request-fields">
+    <label class="form-label">Song Name
+      <input class="form-control" name="song" type="text" required>
+    </label>
+    <label class="form-label">Artist / Band
+      <input class="form-control" name="artist" type="text" required>
+    </label>
+  </div>
+  <label class="form-label">Instrument
+    <select class="form-select" name="instrument" required>
+      <option value="" disabled selected>Choose an instrument</option>
+      <option>Guitar</option>
+      <option>Bass</option>
+    </select>
+  </label>
+  <label class="form-label">Section Description <span class="text-small text-muted">(optional)</span>
+    <textarea class="form-control" name="section" rows="2" placeholder="From the start of the first verse to the end of the third chorus"></textarea>
+  </label>
+  <div class="request-fields">
+    <label class="form-label">Start Timestamp <span class="text-small text-muted">(optional)</span>
+      <input class="form-control tabular-nums" name="start" type="text" placeholder="0:30" aria-describedby="animation-scope-hint">
+    </label>
+    <label class="form-label">End Timestamp <span class="text-small text-muted">(optional)</span>
+      <input class="form-control tabular-nums" name="end" type="text" placeholder="4:10" aria-describedby="animation-scope-hint">
+    </label>
+  </div>
+  <p id="animation-scope-hint" class="text-small text-muted">Leave the description and both timestamps blank for the whole song.</p>
+  <label class="form-label">Special Instructions <span class="text-small text-muted">(optional)</span>
+    <textarea class="form-control" name="specialInstructions" rows="2"></textarea>
+  </label>
+  <div class="viz-row">
+    <button class="btn btn-primary" type="submit" disabled>Send animation request</button>
+    <span class="text-small text-muted">Song name, artist or band, and instrument are required.</span>
+  </div>
+  <p class="text-destructive" role="alert" hidden></p>
+  <label class="form-label request-copy" hidden>Copy this request into chat
+    <textarea class="form-control" rows="6" readonly></textarea>
+  </label>
+</form>
+
+<style>
+  #animation-request-form {
+    display: grid;
+    gap: calc(var(--font-size-base, 14px) * 0.8);
+  }
+
+  #animation-request-form .request-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+    gap: calc(var(--font-size-base, 14px) * 0.8);
+  }
+
+  #animation-request-form [hidden] {
+    display: none !important;
+  }
+</style>
+
+<script>
+  (() => {
+    const form = document.getElementById("animation-request-form");
+    const button = form.querySelector("button");
+    const error = form.querySelector('[role="alert"]');
+    const fallback = form.querySelector(".request-copy");
+    const fallbackText = fallback.querySelector("textarea");
+    const fields = form.elements;
+    const requiredFields = [fields.song, fields.artist, fields.instrument];
+    let sending = false;
+
+    function updateSendButton() {
+      button.disabled = sending || requiredFields.some(field => !field.value.trim());
+    }
+
+    updateSendButton();
+
+    function seconds(value) {
+      if (!/^\d+:[0-5]\d$/.test(value)) return NaN;
+      const [minutes, seconds] = value.split(":").map(Number);
+      return minutes * 60 + seconds;
+    }
+
+    function showError(field, message) {
+      error.textContent = message;
+      error.hidden = false;
+      field.setAttribute("aria-invalid", "true");
+      field.focus();
+    }
+
+    form.addEventListener("input", (event) => {
+      error.hidden = true;
+      event.target.removeAttribute("aria-invalid");
+      fallback.hidden = true;
+      updateSendButton();
+    });
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (sending) return;
+      error.hidden = true;
+      fallback.hidden = true;
+      const song = fields.song.value.trim();
+      const artist = fields.artist.value.trim();
+      const instrument = fields.instrument.value;
+      const section = fields.section.value.trim();
+      const start = fields.start.value.trim();
+      const end = fields.end.value.trim();
+      const specialInstructions = fields.specialInstructions.value.trim();
+
+      if (!song) return showError(fields.song, "Enter the song name.");
+      if (!artist) return showError(fields.artist, "Enter the artist or band.");
+      if (!instrument) return showError(fields.instrument, "Choose Guitar or Bass.");
+      if (start && !Number.isSafeInteger(seconds(start))) {
+        return showError(fields.start, "Enter the start time in minutes and seconds, such as 0:30.");
+      }
+      if (end && !Number.isSafeInteger(seconds(end))) {
+        return showError(fields.end, "Enter the end time in minutes and seconds, such as 4:10.");
+      }
+      if (end && seconds(end) <= (start ? seconds(start) : 0)) {
+        return showError(fields.end, start ? "Enter an end time after the start time." : "Enter an end time after 0:00.");
+      }
+
+      const lines = [
+        "Create a Fretboard Animator animation for this request.",
+        "",
+        `Song Name: ${song}`,
+        `Artist / Band: ${artist}`,
+        `Instrument: ${instrument}`,
+      ];
+      if (section) lines.push(`Section Description: ${section}`);
+      if (start) lines.push(`Start Timestamp: ${start}`);
+      if (end) lines.push(`End Timestamp: ${end}`);
+      if (!section && !start && !end) lines.push("Section Description: Whole song");
+      if (specialInstructions) lines.push(`Special Instructions: ${specialInstructions}`);
+      const prompt = lines.join("\n");
+
+      if (window.openai?.sendFollowUpMessage) {
+        sending = true;
+        updateSendButton();
+        try {
+          await window.openai.sendFollowUpMessage({ prompt, title: "Send animation request" });
+          return;
+        } catch {
+          // Show a copyable request if the host cannot submit it.
+        } finally {
+          sending = false;
+          updateSendButton();
+        }
+      }
+
+      fallbackText.value = prompt;
+      fallback.hidden = false;
+      fallbackText.focus();
+      fallbackText.select();
+    });
+  })();
+</script>

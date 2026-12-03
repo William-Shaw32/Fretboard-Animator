@@ -213,6 +213,8 @@ Write events in playing order and include rests. Offsets and lengths are in unit
 
 ### Choose between conflicting readings
 
+**Check for different beat units before counting differences.** When two scores use the same meter and one counts the pulse twice as fast, align a slower bar with two faster bars using the same phrase boundaries and an interior landmark. Write each source's bar numbers in the evidence table and compare attacks on a common beat grid. An eighth note on the slower grid occupies the same time as a quarter note on the faster grid at exactly twice the tempo. Once the grids line up, a written attack that still has no counterpart is a transcription difference worth checking. Use the tempo marking that goes with the chosen notation. Compare the passage duration with the recording landmarks.
+
 When sources differ, prefer, in this order:
 
 1. the source that notates this exact pass, over a figure reused for several passes
