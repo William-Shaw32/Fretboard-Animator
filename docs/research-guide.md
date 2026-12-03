@@ -4,16 +4,16 @@ This is how Codex and Claude research a passage before turning it into an animat
 
 **Balance source quality with timely delivery.** Start with sources most likely to cover the requested part and measures. Spend extra time where it can resolve a musical uncertainty that affects the animation. Once the evidence meets the [stopping rule](#2-find-sources-that-show-the-rhythm), move on to the evidence table and complete the usual verification before saving.
 
-**Work through the research without asking the user.** The user doesn't review sheet music, tabs, or candidate readings during the process. Resolve conflicts and gaps with your best judgment using the rules below, save the animation, and disclose every judgment call in the report so the user can correct it afterward by listening. Report instead of saving only when the research fails: no source supplies the rhythm or the notes for the passage at all.
+**Work through the research without asking the user.** The user doesn't review sheet music, tabs, or candidate readings during the process. Resolve conflicts and gaps with your best judgment using the rules below, save the animation, and disclose every judgment call in the report so the user can correct it afterward by listening. If research leaves the requested music unsupported, name the missing evidence. For full songs, use the coverage rules in the [full-song workflow](#full-song-workflow).
 
 **Use this guide throughout the research, not just at the start.** Read all of it before you begin. Then, before each step of the [quick procedure](#quick-procedure), reread that step's section, and do what it says rather than what you remember it saying. Before saving, go through the [rules](#rules-for-every-animation) again one by one and confirm each is met. Most past failures came from skipping a step the guide already described.
 
-Read this guide with the [JSON Specification](json-specification-v1.md), for what the player can represent, and the [Local Animation Database Guide](local-animation-database-guide.md), for saving. When reusing a previously approved animation, recover the actual saved events first. A new transcription is needed only for material the existing animation does not settle.
+Read this guide with the [JSON Specification](json-specification-v1.md), for what the player can represent, and the [Local Animation Database Guide](local-animation-database-guide.md), for saving. When reusing a previously approved animation, recover the actual saved events first. In a full-song animation, an approved excerpt can supply evidence for the exact measures and pass it covers.
 
 ## Rules for every animation
 
 1. **Every encoded fact needs a source you read.** That covers pitch, string and fret, onset, length, rests, meter, tempo, and tuning. Memory, a general sense of the song, and the user's timestamps are not sources for notes or rhythm.
-2. **Pitches without rhythm are half a transcription.** ASCII tabs, chord charts, and lesson write-ups rarely show rhythm. Keep searching for notation or tab with note values. If none exists for the exact passage, use the closest rhythmic source for the same figure, such as a transcription of the same riff in another section, and say so in the report. Never make up a rhythm that no source shows.
+2. **Pitches without rhythm are half a transcription.** ASCII tabs, chord charts, and lesson write-ups rarely show rhythm. Keep searching for notation or tab with note values. For an excerpt with no exact rhythmic source, use the closest rhythmic source for the same figure and disclose that choice. For a full song, follow the [full-song workflow](#full-song-workflow) and find timing evidence for each pass. Never make up a rhythm that no source shows.
 3. **Read the evidence yourself.** Open the PDF, image, or page and read the notes directly. A summary from a fetch tool, subagent, or search result is a lead, not evidence. "I couldn't open the PDF" describes the tool, not the source: download the file and read it locally.
 4. **Follow each site's access rules.** Check them before any automated download. A block, login wall, paywall, CAPTCHA, or access-policy message ends that route. Don't work around it.
 5. **Write the evidence table before the JSON.** Then check the JSON against it with the [evidence check](#9-verify-source-to-json-and-json-to-playback).
@@ -21,6 +21,8 @@ Read this guide with the [JSON Specification](json-specification-v1.md), for wha
 7. **Say what the library plays.** After every save or removal, tell the user which entry the app now plays. If you only propose a change, say plainly that nothing was saved and the app still plays the old version.
 
 ## Quick procedure
+
+For a full song, follow the [full-song workflow](#full-song-workflow) alongside these steps.
 
 Before starting each step, open and reread its section.
 
@@ -45,6 +47,15 @@ Place the passage with the score's own landmarks. Count the bars before it, incl
 
 Use timestamp arithmetic only to check the bars and beat unit you selected. Never decide the bar count, tempo, or rhythm by dividing the user's time window. Streaming offsets, intros, rounded timestamps, and tempo drift can all affect the comparison. Keep an initial rest or pickup in its measured position. When an excerpt begins mid-measure, use leading silence if retaining the bar grid serves the requested excerpt, and disclose that in the report.
 
+### Full-song workflow
+
+1. **Map the whole recording before transcribing.** Use the exact release and instrument part. List each verse, chorus, bridge, solo, break, and outro in playback order, including every pass of a recurring section. Give each entry a recording landmark, a source measure range or video timestamp, and a planned animation bar range. Include the opening before the instrument enters, pickups, and measures where the instrument drops out. For a fade, locate the last discernible attacks on the target instrument and the recording endpoint.
+2. **Read every pass from its own evidence.** Never copy an earlier verse, chorus, riff, or fill into a later pass to fill a gap. Identical notes can appear in the animation when evidence for both passes supports them. When a source uses repeat signs, shorthand such as "same as verse 1", or an identical block of MIDI events, check that exact later pass in a source that writes it out or in recording evidence you can inspect. Expand supported repeats and counted bars of silence in playback order. If notes or timing for a pass remain unavailable, name the missing measures in the report. Label any saved animation as partial and specify the coverage it actually provides.
+3. **Test source coverage before committing to a transcription.** Check the opening, a later verse and chorus, and the last page or outro. A backing MIDI can have valid timing and still reuse phrases or end early. Compare pitches, onsets, and releases across suspiciously identical blocks, then check the specific passes in another source. Use each independent source for what it shows. A pitch-only tab can flag an extra fill or a missing ending while rhythmic notation can settle when the notes and rests occur.
+4. **Transcribe in order and check each join.** Work through the primary rhythmic source in measure-sized blocks or overlapping views of the on-screen score. Record the source measure number or video timestamp for each block so you can return to it. Compare the last beat, any pickup or rest, and the first downbeat across each join. Keep one chronological evidence table and resolve mismatches where the sources diverge. Focus secondary comparisons on transitions, differing passes, and the ending. Once the full part meets the stopping rule, move on to verification.
+5. **Keep the played order when fitting the v1 timing.** Compare the lead-in, several interior landmarks, and the last notes against the recording or a synchronized source, accounting for any video intro. Check each section's bar count as well as the overall duration. If the take changes tempo and a single BPM is needed, document the basis for that approximation and any drift you can establish. Preserve the documented notes and rests through the fade. Report the app's fixed tempo and any fade or articulation it cannot reproduce.
+6. **Verify that the saved song reaches the last note.** Compare the parsed bar and attack counts, opening rest and pickup, transitions, late fills, and last attack with the evidence. Use the player's scrubber to check widely spaced landmarks, then play from near the end through completion. Include a distinct later pass and a late outro fill in the listening checks you give the user.
+
 ## 2. Find sources that show the rhythm
 
 Look for a source with complete rhythm for the right part and passage: a published transcription, a magazine or teacher transcription, a publisher's preview page, a permitted score export, or a scan the user supplies. Pitch-only tabs are useful as a check, never as the rhythm source.
@@ -56,6 +67,7 @@ Look for a source with complete rhythm for the right part and passage: a publish
 | Evidence | Use it for |
 | --- | --- |
 | Readable rhythmic score or tab for the selected version | Beat unit, bar lines, note values, rests, ties, tuplets, repeats, and any positions the tab specifies. Check legends and performance markings. |
+| [Play-along video with readable notation and tab](#youtube-play-alongs) | Written rhythm and string and fret choices in the same view. Can supply a full score or settle specific passes and fills. |
 | Publisher preview image of an official edition | The same facts for the bars it shows, usually the intro. Enlarge it before reading, and settle unclear symbols from another source. |
 | Accessible recording or lesson you can actually inspect | Recording landmarks, audible attacks and releases, groove, and visible positions where demonstrated. A lesson may simplify the line. |
 | Plain-text tab or notation with missing rhythm symbols | Pitches or reported strings and frets. ASCII spacing, dash counts, and note counts supply no reliable timing on their own. Explicit, readable beat markings are evidence for only what they specify. |
@@ -123,6 +135,14 @@ crop.resize((crop.width * scale, crop.height * scale), Image.LANCZOS).save(targe
 ```
 
 At 8×, the noteheads, flags, rests, and dots of a 465 × 620 preview become readable. Enlarging adds no detail. If a symbol is still unclear, mark it uncertain and settle it from another source.
+
+### YouTube play-alongs
+
+A YouTube play-along with readable standard notation and tab can be the strongest source for a full song. The notation gives attack timing, note lengths, rests, ties, and articulations. The tab places those events on specific strings and frets. A score that scrolls through each pass can show variations that a backing MIDI or shorthand tab misses. If a complete, readable score is already available, use the video for disputed measures. If the video has the best coverage, read it in order as the primary score.
+
+Pause, enlarge the notation, and seek by measure numbers and musical landmarks. Move through overlapping groups of bars so every measure appears in at least one clear view. Hide captions or controls if they cover the tab. Record the video timestamp and printed bar number for important decisions. Account for any spoken intro, slowed playback, or difference in recording version before comparing the video clock with the album. Reading a few measures at a time takes longer than reading a clear PDF or extracting a structured score, especially when small numbers or beams are hard to see.
+
+For **What Is and What Should Never Be**, the on-screen score was decisive. It showed the later verse and chorus variations, along with late outro fills the backing MIDI had skipped. Pausing and enlarging the score let us read those passes through the final low E. String and fret choices came from the printed tab. The video supplied a visual score comparison, and the report disclosed that the studio track had not been checked by ear. [FGbass play-along](https://www.youtube.com/watch?v=K1Hu4fMeeyg)
 
 ### Summaries and subagents
 
