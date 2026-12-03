@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { app, BrowserWindow, ipcMain, Menu, nativeTheme, protocol, session } from "electron";
 import type { IpcMainInvokeEvent } from "electron";
-import { openLibrary } from "./library.cjs";
+import { isAnimationId, openLibrary } from "./library.cjs";
 import type { AnimationLibrary } from "./library.cjs";
 
 const scheme = "app";
@@ -54,7 +54,7 @@ ipcMain.handle("animation-library:list", async (event) => {
 
 ipcMain.handle("animation-library:read", async (event, id: unknown) => {
   checkLibraryCaller(event);
-  if (typeof id !== "string" || !/^[0-9a-f]{64}$/.test(id)) {
+  if (!isAnimationId(id)) {
     throw new Error("Invalid animation ID.");
   }
   return (await getLibrary()).read(id);

@@ -6,6 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { Passage } from "./renderer/score.js" with { "resolution-mode": "import" };
 
 export const maxAnimationBytes = 8 * 1024 * 1024;
+const animationIdPattern = /^[0-9a-f]{64}$/;
 const librarySchemaVersion = 1;
 
 export interface AnimationSummary {
@@ -16,6 +17,10 @@ export interface AnimationSummary {
   section: string;
   performer?: string;
   recordingRange?: string;
+}
+
+export function isAnimationId(value: unknown): value is string {
+  return typeof value === "string" && animationIdPattern.test(value);
 }
 
 interface SaveResult {
@@ -58,6 +63,39 @@ export async function openLibrary(): Promise<AnimationLibrary> {
     },
     close: () => database.close(),
   };
+}
+
+export async function removeAnimations(ids: readonly string[]): Promise<AnimationSummary[]> {
+  if (ids.length === 0) throw new Error("Give at least one animation ID to remove.");
+  for (const id of ids) {
+    if (!isAnimationId(id)) throw new Error(`${JSON.stringify(id)} is not a full animation ID.`);
+  }
+  if (new Set(ids).size !== ids.length) throw new Error("The same animation ID was given more than once.");
+  const { readPassageJson } = await import("./renderer/score.js");
+  const database = await connectLibrary(readPassageJson);
+  try {
+    database.exec("BEGIN IMMEDIATE");
+    try {
+      const select = database.prepare("SELECT summary FROM animations WHERE id = ?");
+      const remove = database.prepare("DELETE FROM animations WHERE id = ?");
+      // Check every ID before deleting any, so a typo removes nothing.
+      const summaries = ids.map((id) => {
+        const row = select.get(id);
+        if (!row) throw new Error(`Animation ${id} was not found. Nothing was removed.`);
+        return JSON.parse(row.summary as string) as AnimationSummary;
+      });
+      for (const id of ids) {
+        if (Number(remove.run(id).changes) !== 1) throw new Error(`Could not remove animation ${id}. Nothing was removed.`);
+      }
+      database.exec("COMMIT");
+      return summaries;
+    } catch (error) {
+      if (database.isTransaction) database.exec("ROLLBACK");
+      throw error;
+    }
+  } finally {
+    database.close();
+  }
 }
 
 export async function saveAnimation(text: string): Promise<SaveResult> {

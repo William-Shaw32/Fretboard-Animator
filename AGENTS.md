@@ -19,7 +19,7 @@ An offline Windows desktop app (Electron + TypeScript) that stores guitar and ba
 - `src/main.cts`: Electron main process. It serves the renderer from a custom `app://fretboard/` protocol with a strict CSP, cancels all http/https requests, and denies all permissions. Keep it offline: no CDNs, remote fonts, or network calls.
 - `src/preload.cts`: the renderer's read-only library bridge.
 - `src/library.cts`: SQLite library used by the desktop app and command.
-- `src/library-command.cts`: the local command for saving and listing animations.
+- `src/library-command.cts`: the local commands for saving, listing, reading, and removing animations (`npm.cmd run --silent library:<command>`).
 - `src/renderer/score.ts`: the Parser. Its `readPassageJson` entry point validates score JSON text and converts it to timed notes.
 - `src/renderer/audio.ts`: renders the whole passage into one AudioBuffer. The Web Audio clock is the single playback clock, and highlights read their position from it.
 - `src/renderer/fretboard.ts`: Canvas 2D fretboard. The static neck is cached, and only the active note is redrawn. Two modes: `full` (whole neck) and `fit` (fret range used by the passage, with context, fixed for the whole passage).

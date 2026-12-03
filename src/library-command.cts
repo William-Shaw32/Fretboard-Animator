@@ -1,4 +1,15 @@
-import { decodeAnimationBytes, maxAnimationBytes, openLibrary, saveAnimation } from "./library.cjs";
+import { writeFileSync } from "node:fs";
+import {
+  decodeAnimationBytes, isAnimationId, maxAnimationBytes, openLibrary, removeAnimations, saveAnimation,
+} from "./library.cjs";
+
+const usage = [
+  "Commands:",
+  "  save                     Save the animation JSON piped to standard input.",
+  "  list                     List saved animations, newest first.",
+  "  read <id> [--out <file>] Print a saved animation's JSON, or write it to a file.",
+  "  remove <id> [<id> ...]   Remove one or more animations. Removes none if any ID is missing.",
+].join("\n");
 
 async function readInput(): Promise<string> {
   if (process.stdin.isTTY) throw new Error("Pipe one complete animation JSON document to standard input.");
@@ -13,14 +24,33 @@ async function readInput(): Promise<string> {
   return decodeAnimationBytes(Buffer.concat(chunks, length));
 }
 
+function parseReadArguments(args: string[]): { id: string; out?: string } {
+  const [id, flag, out, ...extra] = args;
+  if (!isAnimationId(id)) throw new Error("read needs one full animation ID from list.");
+  if (flag === undefined) return { id };
+  if (flag !== "--out" || !out || extra.length > 0) throw new Error("Expected: read <id> [--out <file>]");
+  return { id, out };
+}
+
+async function readAnimation(id: string): Promise<string> {
+  const library = await openLibrary();
+  try {
+    const text = library.read(id);
+    if (text === null) throw new Error(`Animation ${id} was not found.`);
+    return text;
+  } finally {
+    library.close();
+  }
+}
+
 async function main(): Promise<void> {
-  const [command, ...extra] = process.argv.slice(2);
-  if (command === "save" && extra.length === 0) {
+  const [command, ...args] = process.argv.slice(2);
+  if (command === "save" && args.length === 0) {
     const result = await saveAnimation(await readInput());
     process.stdout.write(`${JSON.stringify(result)}\n`);
     return;
   }
-  if (command === "list" && extra.length === 0) {
+  if (command === "list" && args.length === 0) {
     const library = await openLibrary();
     try {
       process.stdout.write(`${JSON.stringify(library.list())}\n`);
@@ -29,7 +59,20 @@ async function main(): Promise<void> {
     }
     return;
   }
-  throw new Error("Expected the command 'save' or 'list'.");
+  if (command === "read") {
+    const { id, out } = parseReadArguments(args);
+    const text = await readAnimation(id);
+    // Write the stored text unchanged. A file avoids shell re-encoding on Windows.
+    if (out) writeFileSync(out, text, "utf8");
+    else process.stdout.write(text);
+    return;
+  }
+  if (command === "remove") {
+    const removed = await removeAnimations(args);
+    process.stdout.write(`${JSON.stringify({ status: "removed", animations: removed })}\n`);
+    return;
+  }
+  throw new Error(`Unrecognized command or arguments.\n${usage}`);
 }
 
 void main().catch((error: unknown) => {

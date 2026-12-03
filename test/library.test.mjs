@@ -47,7 +47,7 @@ test("Parser enforces the v1 text, shape, and timing rules", () => {
 
 function runCommand(directory, action, input = "") {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", command, action], {
+    const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", command, ...[action].flat()], {
       env: { ...process.env, FRETBOARD_ANIMATOR_DATA_DIR: directory },
       stdio: ["pipe", "pipe", "pipe"],
     });
@@ -106,6 +106,54 @@ test("local command validates before writing, then persists and deduplicates con
     const after = readOutput(await runCommand(directory, "list"));
     assert.deepEqual(after.slice(1), before);
     assert.deepEqual(after[0], revision.animation);
+  } finally {
+    assert.equal(dirname(scratch), tempRoot);
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+test("local command reads and removes animations by ID", { timeout: 25_000 }, async () => {
+  const tempRoot = resolve(tmpdir());
+  const scratch = mkdtempSync(join(tempRoot, "fretboard-library-test-"));
+  const directory = join(scratch, "data");
+  try {
+    const text = example.replace('"title": "Example"', '"title": "Étude ♯"');
+    const { animation } = readOutput(await runCommand(directory, "save", text));
+    const sampleId = readOutput(await runCommand(directory, "list"))[1].id;
+
+    const printed = await runCommand(directory, ["read", animation.id]);
+    assert.equal(printed.status, 0, printed.stderr);
+    assert.equal(printed.stdout, text);
+    const file = join(scratch, "copy.json");
+    const written = await runCommand(directory, ["read", animation.id, "--out", file]);
+    assert.equal(written.status, 0, written.stderr);
+    assert.equal(written.stdout, "");
+    assert.equal(readFileSync(file, "utf8"), text);
+
+    const missing = "0".repeat(64);
+    for (const [args, reason] of [
+      [["read", missing], /not found/],
+      [["read", "abc"], /full animation ID/],
+      [["read", animation.id, "--out"], /--out <file>/],
+      [["remove"], /at least one/],
+      [["remove", animation.id, animation.id], /more than once/],
+      [["remove", animation.id, missing], /not found\. Nothing was removed/],
+    ]) {
+      const result = await runCommand(directory, args);
+      assert.equal(result.status, 1);
+      assert.equal(result.stdout, "");
+      assert.match(result.stderr, reason);
+    }
+    assert.equal(readOutput(await runCommand(directory, "list")).length, 2);
+
+    const removed = readOutput(await runCommand(directory, ["remove", animation.id, sampleId]));
+    assert.equal(removed.status, "removed");
+    assert.deepEqual(removed.animations.map(({ id }) => id), [animation.id, sampleId]);
+    assert.deepEqual(readOutput(await runCommand(directory, "list")), []);
+
+    // A removed score can be restored from its saved copy, with the same ID.
+    const restored = readOutput(await runCommand(directory, "save", readFileSync(file)));
+    assert.deepEqual(restored, { status: "saved", animation });
   } finally {
     assert.equal(dirname(scratch), tempRoot);
     rmSync(scratch, { recursive: true, force: true });
