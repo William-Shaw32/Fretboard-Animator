@@ -17,7 +17,7 @@ An offline Windows desktop app (Electron + TypeScript) that plays guitar and bas
 ## Layout
 
 - `src/main.cts`: Electron main process. It serves the renderer from a custom `app://fretboard/` protocol with a strict CSP, cancels all http/https requests, and denies all permissions. Keep it offline: no CDNs, remote fonts, or network calls.
-- `src/renderer/score.ts`: JSON validation (`readPassage`) and conversion to timed notes.
+- `src/renderer/score.ts`: the Parser. Its `readPassage` entry point validates decoded JSON and converts it to timed notes.
 - `src/renderer/audio.ts`: renders the whole passage into one AudioBuffer. The Web Audio clock is the single playback clock, and highlights read their position from it.
 - `src/renderer/fretboard.ts`: Canvas 2D fretboard. The static neck is cached, and only the active note is redrawn. Two modes: `full` (whole neck) and `fit` (fret range used by the passage, with context, fixed for the whole passage).
 - `src/renderer/renderer.ts`: transport controls, scrubbing, readouts.
@@ -26,15 +26,13 @@ An offline Windows desktop app (Electron + TypeScript) that plays guitar and bas
 
 The renderer runs sandboxed with `contextIsolation` and no Node integration. Anything that needs files or the database belongs in the main process, behind a narrow preload API.
 
-## Passage JSON (schemaVersion 1)
+## Passage JSON
 
-- Top-level fields: `title`, `artist`, optional `performer`, `instrument`, `section`, optional `recordingRange`, `fretCount`, `tuning`, `bpm`, `beatsPerBar`, `ticksPerBeat`, `bars`.
-- `tuning` is ordered **high string to low**, each `{ "name", "midi" }`. String index 0 is the highest string.
-- Each bar is an array of notes `[onsetTick, durationTicks, stringIndex, fret]`. Within a bar, notes must be in order, must not overlap, and must fit inside the bar.
-- v1 is monophonic. Chords and articulations need a new schema version. Keep older versions loadable when the format changes.
-- The string count, tuning, and fret count come from the data. Guitar and bass use the same player, so don't hard-code a 4-string or 6-string assumption.
+Use the [Fretboard Animator JSON Specification](docs/json-specification-v1.md) when generating, reviewing, or interpreting score data. It defines the v1 field grammar, timing and tuning, example files, and the distinction between strict authoring rules and the current Parser.
 
-Keep **one** validator for passages and use it everywhere: player, importer, library, and the future MCP save tool. When the format changes, change it in that one place.
+Follow the [JSON specification maintenance guide](docs/json-specification-maintenance.md) when changing the format or its interpretation. Check compatibility and related rules, then exercise the change with real JSON examples and the relevant validation or playback path.
+
+Keep one shared validation pipeline for the player, importer, library, and future MCP save tool. Keep older format versions loadable when adding new musical features.
 
 ## Design
 
