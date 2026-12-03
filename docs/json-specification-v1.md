@@ -4,7 +4,7 @@ Version 1
 
 This is the interchange format for one playable passage. Use it for hand-authored files and files produced by Claude, Codex, or a score converter. **The file supplies the instrument, tuning, and note events. Fretboard Animator derives pitch and playback time from those events.**
 
-When changing the format, follow the [JSON specification maintenance guide](json-specification-maintenance.md).
+When changing the format, follow the [JSON Specification Update Guide](json-specification-update-guide.md).
 
 `MUST` marks a requirement for a valid interchange file. A producer MUST either emit a file that meets this guide or identify the source detail it cannot represent.
 

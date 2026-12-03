@@ -1,8 +1,8 @@
-# Maintaining the Fretboard Animator JSON Specification
+# Fretboard Animator JSON Specification Update Guide
 
 Treat the score format as a versioned language. For a given version, a file has a defined validity and, if valid, a defined meaning. Every conforming reader MUST derive the same note events, tuning, pitches, timing, rests, and end position from the same file. Claude, Codex, hand authors, and importers all target the same format.
 
-Use this procedure when editing the [Fretboard Animator JSON Specification](json-specification-v1.md), changing the [Parser](../src/renderer/score.ts), or adding a new way to produce or import a score. Apply the checks relevant to the change. The specification defines the contract, the Parser implements it, and the examples show the intended result.
+Read this guide before adding a feature that changes what scores can express or how the app interprets them. Use it when editing the [Fretboard Animator JSON Specification](json-specification-v1.md), changing the [Parser](../src/renderer/score.ts), or adding a new way to produce or import a score. Apply the checks relevant to the change. The specification defines the contract, the Parser implements it, and the examples show the intended result.
 
 ## 1. Establish the current contract
 

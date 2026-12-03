@@ -33,25 +33,13 @@ The renderer runs sandboxed with `contextIsolation` and no Node integration. Any
 
 Use the [Fretboard Animator JSON Specification](docs/json-specification-v1.md) when generating, reviewing, or interpreting score data. It defines the v1 field grammar, timing, tuning, and examples.
 
-Always read the [JSON specification maintenance guide](docs/json-specification-maintenance.md) before editing any Fretboard Animator JSON specification or changing how the format is interpreted. Follow the guide, including its compatibility, cross-rule, and example-based verification checks.
+Always read the [JSON Specification Update Guide](docs/json-specification-update-guide.md) before editing any Fretboard Animator JSON specification or adding a feature that changes what scores can express or how the app interprets them. Follow the guide, including its compatibility, cross-rule, and example-based verification checks.
 
 Keep one shared validation pipeline for the player, importer, library, and future MCP save tool. Keep older format versions loadable when adding new musical features.
 
-## Save a generated animation
+## Work with the animation library
 
-When asked to save an animation to Fretboard Animator, use the local library command from this checkout. Generate JSON that conforms to the v1 specification and save it in the same turn. The command works whether the desktop app is open or closed. The open app refreshes its list automatically.
-
-1. Run `npm.cmd run build` if `dist/` is missing or the source has changed.
-2. Write the score as UTF-8 without a BOM. The command accepts one animation of up to 8 MiB. If a source file is needed, write it under `.verify/` as local scratch.
-3. Send the original JSON to the command's standard input. On Windows from PowerShell, this example passes the file bytes directly and preserves pitch symbols and accented names.
-
-   ```powershell
-   cmd.exe /d /c 'npm.cmd run --silent library:save < .verify\animation.json'
-   ```
-
-4. A successful command returns JSON with `status` (`saved` or `already-saved`) and the saved animation's ID and display metadata. A validation or storage failure prints an error and exits nonzero. Use `npm.cmd run --silent library:list` to verify saved entries when needed. Report the actual save result to the user.
-
-The desktop app and command share the gitignored `.library/library.sqlite` in this checkout. A different section or edited score adds a library entry. Resubmitting the same decoded score returns its existing ID, even if JSON indentation or object key order changed. `FRETBOARD_ANIMATOR_DATA_DIR` can point both processes to the same absolute directory, for example when testing with an isolated library. Always save through the command so the Parser validates the score before it enters the library.
+Read the [Local Animation Database Guide](docs/local-animation-database-guide.md) before adding, combining, replacing, or removing an animation. Carry out authorized library changes from this checkout and verify the result in the same turn.
 
 ## Design
 
