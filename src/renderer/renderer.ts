@@ -14,6 +14,9 @@ function updateText(id: string, value: string): void {
   if (element) element.textContent = value;
 }
 
+// The metronome setting outlives each mounted animation, so it stays on when another one opens.
+let metronomeOn = false;
+
 function formatTime(seconds: number): string {
   const total = Math.floor(seconds + 0.001);
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
@@ -31,6 +34,7 @@ function mount(passage: Passage): () => void {
   const status = required("transport-status");
   const fitButton = required<HTMLButtonElement>("fit-button");
   const fullButton = required<HTMLButtonElement>("full-button");
+  const metronomeButton = required<HTMLButtonElement>("metronome-button");
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const listeners = new AbortController();
   const { signal } = listeners;
@@ -60,6 +64,8 @@ function mount(passage: Passage): () => void {
     refresh();
     status.textContent = "Playback finished.";
   });
+  player.setMetronome(metronomeOn);
+  const beatDuration = 60 / passage.bpm;
 
   let frameId = 0;
   let starting = false;
@@ -69,6 +75,8 @@ function mount(passage: Passage): () => void {
   let shownTime = "";
   let shownTick = -1;
   let shownAttack = 0;
+  let shownBeat = -1;
+  let shownDownbeat = false;
 
   function updateTransport(): void {
     playButton.disabled = starting;
@@ -106,6 +114,24 @@ function mount(passage: Passage): () => void {
     if (shownNote !== note || shownAttack !== attack) {
       view.setNote(note, attack);
       shownAttack = attack;
+    }
+    // The light pulses on each click while playing, and stays lit while paused or with reduced motion.
+    let beatLevel = metronomeOn ? 1 : 0;
+    let downbeat = false;
+    if (metronomeOn && player.playing && !reduceMotion.matches) {
+      const beats = position / beatDuration + 1e-9;
+      const beat = Math.floor(beats);
+      beatLevel = Math.max(0, 1 - (beats - beat) / 0.3);
+      downbeat = beat % passage.beatsPerBar === 0;
+    }
+    const level = Math.round(beatLevel * 40) / 40;
+    if (shownBeat !== level) {
+      shownBeat = level;
+      metronomeButton.style.setProperty("--beat", String(level));
+    }
+    if (shownDownbeat !== downbeat) {
+      shownDownbeat = downbeat;
+      metronomeButton.toggleAttribute("data-downbeat", downbeat);
     }
     if (shownNote !== note) {
       shownNote = note;
@@ -165,6 +191,14 @@ function mount(passage: Passage): () => void {
     }
   }
 
+  function toggleMetronome(): void {
+    metronomeOn = !metronomeOn;
+    player.setMetronome(metronomeOn);
+    metronomeButton.setAttribute("aria-pressed", String(metronomeOn));
+    status.textContent = metronomeOn ? "Metronome on." : "Metronome off.";
+    refresh();
+  }
+
   function setView(mode: FretboardMode): void {
     view.setMode(mode);
     canvas.dataset.view = mode;
@@ -179,9 +213,16 @@ function mount(passage: Passage): () => void {
   }, { signal });
   fitButton.addEventListener("click", () => setView("fit"), { signal });
   fullButton.addEventListener("click", () => setView("full"), { signal });
+  metronomeButton.addEventListener("click", toggleMetronome, { signal });
   document.addEventListener("keydown", event => {
-    if (event.code !== "Space" || event.repeat || event.altKey || event.ctrlKey || event.metaKey ||
-        (event.target instanceof HTMLElement && event.target.closest("button, input, a, textarea, select, [contenteditable]"))) return;
+    if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
+    const target = event.target instanceof HTMLElement ? event.target : undefined;
+    if (event.key.toLowerCase() === "m" && !target?.closest("input:not([type=range]), textarea, select, [contenteditable]")) {
+      event.preventDefault();
+      toggleMetronome();
+      return;
+    }
+    if (event.code !== "Space" || target?.closest("button, input, a, textarea, select, [contenteditable]")) return;
     event.preventDefault();
     togglePlayback();
   }, { signal });
@@ -210,6 +251,8 @@ function mount(passage: Passage): () => void {
   progress.disabled = false;
   fitButton.disabled = false;
   fullButton.disabled = false;
+  metronomeButton.disabled = false;
+  metronomeButton.setAttribute("aria-pressed", String(metronomeOn));
   setView(initialView);
   updateTransport();
   refresh();

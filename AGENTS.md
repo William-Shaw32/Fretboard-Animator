@@ -17,17 +17,27 @@ An offline Windows desktop app (Electron + TypeScript) that stores guitar and ba
 ## Layout
 
 - `src/main.cts`: Electron main process. It serves the renderer from a custom `app://fretboard/` protocol with a strict CSP, cancels all http/https requests, and denies all permissions. Keep it offline: no CDNs, remote fonts, or network calls.
+- `src/research-check.cts`: the `research:check` command, which compares a candidate animation with its evidence table (see the Research Guide).
 - `src/preload.cts`: the renderer's read-only library bridge.
 - `src/library.cts`: SQLite library used by the desktop app and command.
 - `src/library-command.cts`: the local commands for saving, listing, reading, and removing animations (`npm.cmd run --silent library:<command>`).
 - `src/renderer/score.ts`: the Parser. Its `readPassageJson` entry point validates score JSON text and converts it to timed notes.
-- `src/renderer/audio.ts`: renders the whole passage into one AudioBuffer. The Web Audio clock is the single playback clock, and highlights read their position from it.
+- `src/renderer/audio.ts`: renders the whole passage into one AudioBuffer. The Web Audio clock is the single playback clock, and highlights read their position from it. The metronome is a second buffer with one click per tempo beat (accented on each bar's first beat). It starts with the notes at the same time and position, so it stays sample-aligned. Toggling it only changes its gain.
 - `src/renderer/fretboard.ts`: Canvas 2D fretboard. The static neck is cached, and only the active note is redrawn. Two modes: `full` (whole neck) and `fit` (fret range used by the passage, with context, fixed for the whole passage).
-- `src/renderer/renderer.ts`: library selection, transport controls, scrubbing, readouts.
+- `src/renderer/renderer.ts`: library selection, transport controls, scrubbing, readouts, and the metronome toggle (button or M key), whose setting persists across animations for the session.
 - `src/renderer/t-bone-shuffle.json`: bundled sample (4-string bass).
 - `verify-setup.cts`: smoke check for Electron's built-in `node:sqlite`.
 
 The renderer runs sandboxed with `contextIsolation` and no Node integration. Anything that needs files or the database belongs in the main process, behind a narrow preload API.
+
+## Research a passage
+
+The user studies these animations to learn how great players play, so every note, rhythm, and position must come from a source. The [Research Guide](docs/research-guide.md) is the required process for every animation, at every effort level.
+
+- Before researching any song or passage, read the whole Research Guide and the [Research Error Log](docs/research-error-log.md).
+- Keep referring back to the guide throughout the research. Before starting each step of its quick procedure, reread that step's section. Don't work from memory of the guide.
+- Before saving, go through the guide's rules for every animation again, one by one, and confirm each is met. If one isn't, stop and tell the user rather than saving.
+- When the user finds a research error, add it to the log.
 
 ## Passage JSON
 

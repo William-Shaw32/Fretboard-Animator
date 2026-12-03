@@ -10,6 +10,8 @@ Use Node.js 24 and `npm.cmd` on Windows. Run `npm.cmd run build` if `dist/` is m
 
 ## Add an animation
 
+Research the passage by following the [Research Guide](research-guide.md) before encoding it, and keep referring back to it at each step. Don't save an animation whose pitches, rhythm, or tempo aren't backed by a source.
+
 1. If the user asks to reuse an animation already made in chat, recover the actual event data from the saved visualization or its source files. When several drafts exist, compare with the version the user saw. Preserve note order, onset, duration, string, fret, and tuning. Report any playback detail the [JSON Specification](json-specification-v1.md) cannot represent, such as per-note attack volume.
 2. Produce one valid score as UTF-8 JSON without a BOM, up to 8 MiB. If a scratch file helps, write it under `.verify/`, creating that ignored directory if needed. Keep the source recording range as a label. The score's bars and tempo determine playback duration.
 3. Pass the JSON to the validated save command on standard input. On Windows this PowerShell example lets `cmd.exe` forward the original file bytes, including pitch symbols and accented names.

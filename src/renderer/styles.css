@@ -338,7 +338,55 @@ h1, h2, p, dl, dd { margin: 0; }
   border-color: #575757;
 }
 
-.play-button:active, .restart-button:active { transform: translateY(1px); }
+.metronome-button {
+  height: 42px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 13px 0 11px;
+  border: 1px solid #414141;
+  border-radius: 9px;
+  color: #cdcdcd;
+  background: #272727;
+  box-shadow: 0 1px 0 #ffffff0a inset;
+  font-size: 13px;
+  font-weight: 620;
+  white-space: nowrap;
+  transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease, transform 120ms ease;
+}
+
+.metronome-button:hover {
+  color: var(--paper);
+  background: #353535;
+  border-color: #575757;
+}
+
+.metronome-button[aria-pressed="true"] {
+  color: #fff;
+  background: #333;
+  border-color: #6a6a6a;
+}
+
+/* --beat runs from 1 at each click down to 0, so the light pulses with the metronome. */
+.metronome-light {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #4b4b4b;
+  box-shadow: 0 1px 1px #0008 inset;
+}
+
+.metronome-button[aria-pressed="true"] .metronome-light {
+  background: #fff;
+  opacity: calc(.4 + .6 * var(--beat, 1));
+  box-shadow: 0 0 calc(2px + 7px * var(--beat, 1)) #ffffffb0;
+}
+
+.metronome-button[data-downbeat] .metronome-light {
+  transform: scale(calc(1 + .35 * var(--beat, 1)));
+}
+
+.play-button:active, .restart-button:active, .metronome-button:active { transform: translateY(1px); }
 
 .playback-readouts {
   display: flex;

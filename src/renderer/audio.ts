@@ -1,21 +1,68 @@
 import type { Passage } from "./score.js";
 
-interface Voice {
+interface Layer {
   source: AudioBufferSourceNode;
   gain: GainNode;
+}
+
+interface Voice extends Layer {
   startedAt: number;
   offset: number;
+  click?: Layer;
+}
+
+export interface MetronomeClick {
+  time: number;
+  downbeat: boolean;
 }
 
 const maxAudioBufferBytes = 128 * 1024 * 1024;
+const clickSeconds = 0.045;
 
-function renderAudio(context: AudioContext, passage: Passage): AudioBuffer {
+function createPassageBuffer(context: BaseAudioContext, passage: Passage): AudioBuffer {
   const rate = context.sampleRate;
   const sampleCount = Math.ceil(passage.duration * rate);
   if (sampleCount * Float32Array.BYTES_PER_ELEMENT > maxAudioBufferBytes) {
     throw new RangeError("This animation is too long for playback at the current audio sample rate.");
   }
-  const buffer = context.createBuffer(1, sampleCount, rate);
+  return context.createBuffer(1, sampleCount, rate);
+}
+
+/** One click per tempo beat, timed exactly like a note that starts on that beat. */
+export function metronomeClicks(passage: Passage): MetronomeClick[] {
+  const tickDuration = 60 / passage.bpm / passage.ticksPerBeat;
+  const beats = passage.bars.length * passage.beatsPerBar;
+  return Array.from({ length: beats }, (_, beat) => ({
+    time: beat * passage.ticksPerBeat * tickDuration,
+    downbeat: beat % passage.beatsPerBar === 0,
+  }));
+}
+
+/** Mixes short sine ticks into the samples. The first beat of each bar is higher and louder. */
+export function writeClicks(samples: Float32Array, rate: number, clicks: readonly MetronomeClick[]): void {
+  for (const { time, downbeat } of clicks) {
+    const first = Math.round(time * rate);
+    const last = Math.min(samples.length, first + Math.round(clickSeconds * rate));
+    const angularFrequency = 2 * Math.PI * (downbeat ? 1760 : 1320);
+    const level = downbeat ? 0.34 : 0.24;
+    const decay = downbeat ? 0.011 : 0.008;
+    for (let sample = first; sample < last; sample++) {
+      const elapsed = (sample - first) / rate;
+      const attack = Math.min(1, elapsed / 0.0006);
+      samples[sample] += level * attack * Math.exp(-elapsed / decay) * Math.sin(angularFrequency * elapsed);
+    }
+  }
+}
+
+function renderClicks(context: BaseAudioContext, passage: Passage): AudioBuffer {
+  const buffer = createPassageBuffer(context, passage);
+  writeClicks(buffer.getChannelData(0), buffer.sampleRate, metronomeClicks(passage));
+  return buffer;
+}
+
+function renderAudio(context: BaseAudioContext, passage: Passage): AudioBuffer {
+  const rate = context.sampleRate;
+  const buffer = createPassageBuffer(context, passage);
   const samples = buffer.getChannelData(0);
   for (const note of passage.notes) {
     const first = Math.round(note.start * rate);
@@ -40,9 +87,11 @@ function renderAudio(context: AudioContext, passage: Passage): AudioBuffer {
 export class PassagePlayer {
   private context?: AudioContext;
   private buffer?: AudioBuffer;
+  private clickBuffer?: AudioBuffer;
   private voice?: Voice;
   private pausedAt = 0;
   private playRequest = 0;
+  private metronome = false;
 
   constructor(private readonly passage: Passage, private readonly onFinish: () => void) {}
 
@@ -83,11 +132,28 @@ export class PassagePlayer {
     }
   }
 
+  /** Turns the click track on or off without interrupting playback. */
+  setMetronome(enabled: boolean): void {
+    this.metronome = enabled;
+    const voice = this.voice;
+    const context = this.context;
+    if (!voice || !context) return;
+    if (voice.click) {
+      const now = context.currentTime;
+      voice.click.gain.gain.cancelAndHoldAtTime(now);
+      voice.click.gain.gain.setTargetAtTime(enabled ? 1 : 0, now, 0.004);
+    } else if (enabled) {
+      // Schedule slightly ahead so the click track joins at the exact sample the notes have reached.
+      this.startClicks(context, voice, context.currentTime + 0.03);
+    }
+  }
+
   dispose(): void {
     this.pause();
     const context = this.context;
     this.context = undefined;
     this.buffer = undefined;
+    this.clickBuffer = undefined;
     if (context) void context.close().catch(error => console.error("Could not close the audio device.", error));
   }
 
@@ -99,7 +165,7 @@ export class PassagePlayer {
     const startedAt = context.currentTime;
     gain.gain.setValueAtTime(0, startedAt);
     gain.gain.linearRampToValueAtTime(1, startedAt + 0.008);
-    const voice = { source, gain, startedAt, offset: this.pausedAt };
+    const voice: Voice = { source, gain, startedAt, offset: this.pausedAt };
     source.onended = () => {
       source.disconnect();
       gain.disconnect();
@@ -110,6 +176,26 @@ export class PassagePlayer {
     };
     source.start(startedAt, this.pausedAt);
     this.voice = voice;
+    // Once the click track exists, start it with every voice so toggling it is instant.
+    if (this.metronome || this.clickBuffer) this.startClicks(context, voice, startedAt);
+  }
+
+  private startClicks(context: AudioContext, voice: Voice, when: number): void {
+    const buffer = this.clickBuffer ??= renderClicks(context, this.passage);
+    // Both sources run on the context clock, so equal positions at equal times stay sample-aligned.
+    const offset = voice.offset + (when - voice.startedAt);
+    if (offset >= buffer.duration) return;
+    const source = context.createBufferSource();
+    const gain = context.createGain();
+    source.buffer = buffer;
+    gain.gain.value = this.metronome ? 1 : 0;
+    source.connect(gain).connect(context.destination);
+    source.onended = () => {
+      source.disconnect();
+      gain.disconnect();
+    };
+    source.start(when, offset);
+    voice.click = { source, gain };
   }
 
   private stopVoice(): void {
@@ -118,8 +204,10 @@ export class PassagePlayer {
     if (!voice || !context) return;
     this.voice = undefined;
     const now = context.currentTime;
-    voice.gain.gain.cancelAndHoldAtTime(now);
-    voice.gain.gain.setTargetAtTime(0, now, 0.003);
-    voice.source.stop(now + 0.012);
+    for (const layer of voice.click ? [voice, voice.click] : [voice]) {
+      layer.gain.gain.cancelAndHoldAtTime(now);
+      layer.gain.gain.setTargetAtTime(0, now, 0.003);
+      layer.source.stop(now + 0.012);
+    }
   }
 }
