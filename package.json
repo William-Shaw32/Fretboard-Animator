@@ -12,6 +12,7 @@
     "library:list": "node --disable-warning=ExperimentalWarning dist/library-command.cjs list",
     "library:read": "node --disable-warning=ExperimentalWarning dist/library-command.cjs read",
     "library:remove": "node --disable-warning=ExperimentalWarning dist/library-command.cjs remove",
+    "library:compact": "node --disable-warning=ExperimentalWarning dist/library-command.cjs compact",
     "research:check": "node dist/research-check.cjs",
     "test":"npm run build && node --test"
   },

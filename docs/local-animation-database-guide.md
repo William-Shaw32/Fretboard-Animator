@@ -22,7 +22,7 @@ Research the passage by following the [Research Guide](research-guide.md) before
 
 4. Check the exit code and parse the result. `saved` means a new entry was added. `already-saved` means the same decoded score already exists. Both results include its ID and display metadata. A nonzero exit code means the save failed. Read the diagnostic and correct the score if the intended values are known. Use `npm.cmd run --silent library:list` to verify the ID appears in the intended library.
 
-Use the library commands for every database operation: `library:save`, `library:list`, `library:read`, and `library:remove`. Don't open the SQLite file directly. If an operation has no command yet, add one to `src/library-command.cts` with a test rather than running a one-off script.
+Use the library commands for every database operation: `library:save`, `library:list`, `library:read`, `library:remove`, and `library:compact`. Don't open the SQLite file directly. If an operation has no command yet, add one to `src/library-command.cts` with a test rather than running a one-off script.
 
 Always use the save command for additions and edits. It validates the score before writing and keeps the original JSON text. Whitespace and object key order alone leave the ID unchanged. Changes to the decoded score, including metadata, create a separate entry. Tell the user the title and section that were saved, or that the entry was already present.
 
@@ -40,7 +40,7 @@ Without `--out`, the command prints the stored JSON text unchanged. A missing ID
 
 ## Combine or replace animations
 
-For consecutive sections, read the saved scores and confirm their order. Check that the format version, recording, instrument, tuning and physical string order, fret count, tempo, and timing grid agree before concatenating their `bars` arrays. If a difference affects interpretation, resolve it from the source or ask the user before proceeding. Version 1 uses one tempo and meter for the combined animation.
+For consecutive sections, read the saved scores and confirm their order. Check that the format version, recording, instrument, tuning and physical string order, fret count, tempo, and timing grid agree before concatenating their `bars` arrays. If a difference affects interpretation, resolve it from the source or by best judgment, and report the decision. Version 1 uses one tempo and meter for the combined animation.
 
 Give the combined entry a section label and approximate recording range that describe the whole excerpt. Verify the joined measure and note counts, and that the second section begins at the first section's end without introducing extra time. Save and verify the combined entry first. Keep the originals unless the user asks to remove them.
 
@@ -55,3 +55,9 @@ npm.cmd run --silent library:remove -- <ID> [<ID> ...]
 ```
 
 The removal is all or nothing. If any ID is malformed, repeated, or not in the library, the command exits with a nonzero code and removes nothing. On success it prints `{"status":"removed","animations":[...]}` with the summary of each removed entry. Run `library:list` again to confirm the IDs are gone. After a combination or replacement, verify that the new ID is still present. To restore a removed score, pass its saved copy to `library:save`; it gets the same ID as before. Opening an existing library does not re-add the bundled sample after it has been removed.
+
+Removal hides an animation from the app and the commands, but SQLite keeps its old bytes in the file's free space and log until they are overwritten. When the user wants a removed animation erased completely, run the compact command afterwards. It rebuilds the database file and empties its log, then prints `{"status":"compacted","animations":<count kept>}`. If the app holds the library open, the command fails and asks you to close the app and run it again.
+
+```powershell
+npm.cmd run --silent library:compact
+```

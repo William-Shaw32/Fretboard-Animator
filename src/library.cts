@@ -98,6 +98,26 @@ export async function removeAnimations(ids: readonly string[]): Promise<Animatio
   }
 }
 
+/**
+ * Rebuilds the database file so removed animations leave no bytes behind, then empties the write-ahead log.
+ * Returns the number of animations kept. Fails, after compacting what it could, if another program
+ * such as the open app keeps the log from being emptied.
+ */
+export async function compactLibrary(): Promise<number> {
+  const { readPassageJson } = await import("./renderer/score.js");
+  const database = await connectLibrary(readPassageJson);
+  try {
+    database.exec("VACUUM");
+    const checkpoint = database.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get();
+    if (checkpoint?.busy !== 0) {
+      throw new Error("The library is in use, so removed data may remain in its log. Close the app and run compact again.");
+    }
+    return Number(database.prepare("SELECT count(*) AS count FROM animations").get()?.count);
+  } finally {
+    database.close();
+  }
+}
+
 export async function saveAnimation(text: string): Promise<SaveResult> {
   const { readPassageJson } = await import("./renderer/score.js");
   const animation = prepareAnimation(text, readPassageJson);

@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import {
-  decodeAnimationBytes, isAnimationId, maxAnimationBytes, openLibrary, removeAnimations, saveAnimation,
+  compactLibrary, decodeAnimationBytes, isAnimationId, maxAnimationBytes, openLibrary, removeAnimations, saveAnimation,
 } from "./library.cjs";
 
 const usage = [
@@ -9,6 +9,7 @@ const usage = [
   "  list                     List saved animations, newest first.",
   "  read <id> [--out <file>] Print a saved animation's JSON, or write it to a file.",
   "  remove <id> [<id> ...]   Remove one or more animations. Removes none if any ID is missing.",
+  "  compact                  Rebuild the database so removed animations leave no data in the file.",
 ].join("\n");
 
 async function readInput(): Promise<string> {
@@ -70,6 +71,11 @@ async function main(): Promise<void> {
   if (command === "remove") {
     const removed = await removeAnimations(args);
     process.stdout.write(`${JSON.stringify({ status: "removed", animations: removed })}\n`);
+    return;
+  }
+  if (command === "compact" && args.length === 0) {
+    const animations = await compactLibrary();
+    process.stdout.write(`${JSON.stringify({ status: "compacted", animations })}\n`);
     return;
   }
   throw new Error(`Unrecognized command or arguments.\n${usage}`);

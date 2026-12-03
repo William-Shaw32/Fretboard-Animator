@@ -2,6 +2,8 @@
 
 This is how Codex and Claude research a passage before turning it into an animation. The user studies these animations to learn how great players play, so an animation is useful only if every note, rhythm, and position matches the recording. These steps produced the animations the user approved, and the rules come from real failures recorded in the [Research Error Log](research-error-log.md). Follow every step even when the passage looks simple. The Ramble On failure was a 16-note line.
 
+**Work through the research without asking the user.** The user doesn't review sheet music, tabs, or candidate readings during the process. Resolve conflicts and gaps with your best judgment using the rules below, save the animation, and disclose every judgment call in the report so the user can correct it afterward by listening. Report instead of saving only when the research fails: no source supplies the rhythm or the notes for the passage at all.
+
 **Use this guide throughout the research, not just at the start.** Read all of it before you begin. Then, before each step of the [quick procedure](#quick-procedure), reread that step's section, and do what it says rather than what you remember it saying. Before saving, go through the [rules](#rules-for-every-animation) again one by one and confirm each is met. Most past failures came from skipping a step the guide already described.
 
 Read this guide with the [JSON Specification](json-specification-v1.md), for what the player can represent, and the [Local Animation Database Guide](local-animation-database-guide.md), for saving. When reusing a previously approved animation, recover the actual saved events first. A new transcription is needed only for material the existing animation does not settle.
@@ -9,11 +11,11 @@ Read this guide with the [JSON Specification](json-specification-v1.md), for wha
 ## Rules for every animation
 
 1. **Every encoded fact needs a source you read.** That covers pitch, string and fret, onset, length, rests, meter, tempo, and tuning. Memory, a general sense of the song, and the user's timestamps are not sources for notes or rhythm.
-2. **Pitches without rhythm are half a transcription.** ASCII tabs, chord charts, and lesson write-ups rarely show rhythm. Keep searching for notation or tab with note values. If you can't find any, stop and ask. Never make up a rhythm to fill the gap.
+2. **Pitches without rhythm are half a transcription.** ASCII tabs, chord charts, and lesson write-ups rarely show rhythm. Keep searching for notation or tab with note values. If none exists for the exact passage, use the closest rhythmic source for the same figure, such as a transcription of the same riff in another section, and say so in the report. Never make up a rhythm that no source shows.
 3. **Read the evidence yourself.** Open the PDF, image, or page and read the notes directly. A summary from a fetch tool, subagent, or search result is a lead, not evidence. "I couldn't open the PDF" describes the tool, not the source: download the file and read it locally.
 4. **Follow each site's access rules.** Check them before any automated download. A block, login wall, paywall, CAPTCHA, or access-policy message ends that route. Don't work around it.
 5. **Write the evidence table before the JSON.** Then check the JSON against it with the [evidence check](#9-verify-source-to-json-and-json-to-playback).
-6. **Resolve audible differences before saving.** If an essential fact is missing or a material difference remains unresolved, keep candidate files in scratch and ask the user before saving.
+6. **Decide, then disclose.** When sources disagree or a detail is unclear, pick the best-supported reading using [section 6](#6-resolve-disagreements-between-sources), save it, and list each decision and its alternative in the report with a listening check.
 7. **Say what the library plays.** After every save or removal, tell the user which entry the app now plays. If you only propose a change, say plainly that nothing was saved and the app still plays the old version.
 
 ## Quick procedure
@@ -25,17 +27,17 @@ Before starting each step, open and reread its section.
 3. [Get and read the sources](#3-get-and-read-the-sources): check access rules, download each file, and read it directly.
 4. [Read notation and tab carefully](#4-read-notation-and-tab-carefully). Every bar must add up.
 5. [Write a bar-by-bar evidence table](#5-write-a-bar-by-bar-evidence-table) with a column for each source.
-6. [Resolve disagreements](#6-resolve-disagreements-between-sources) field by field, and ask about anything still open.
+6. [Resolve disagreements](#6-resolve-disagreements-between-sources) field by field, and decide anything still open by best judgment.
 7. [Convert the evidence to v1 JSON](#7-convert-the-evidence-to-v1-json). Compare tricky rhythms with the [worked checks](#8-worked-rhythm-checks).
 8. [Verify](#9-verify-source-to-json-and-json-to-playback): run the evidence check, reread the source, and read the timeline.
-9. Before saving, scan the [problems to anticipate](#11-problems-to-anticipate), then reread the [rules](#rules-for-every-animation) and confirm each one is met. If any isn't, stop and tell the user.
+9. Before saving, scan the [problems to anticipate](#11-problems-to-anticipate), then reread the [rules](#rules-for-every-animation) and confirm each one is met. If one can't be met, decide how to proceed and state it in the report.
 10. [Save, replace, and report](#10-save-replace-and-report).
 
 ## 1. Identify the recording and passage
 
 Record the release or performance, instrument part, player if known, and intended section or repeat. Record the user's timestamps with their platform, then find a musical anchor at each end. Useful anchors include the first bass attack after a vocal cue, a guitar solo entrance over a bass downbeat, a turnaround, and the first downbeat after the excerpt. Verify at least one neighboring measure on each available side. For repeated material, compare the differences near the turnaround, fill, or next downbeat.
 
-Record the **source measure and repeat pass**, the **animation measure** starting at 1, and the **recording timestamp** as distinct values. A pickup may be numbered separately, and printed repeat signs may reuse the same numbered measures. Align through the actual playback order, including alternate endings, repeated bars, and pickups. If two plausible passages remain after checking the anchors, ask which one the user means.
+Record the **source measure and repeat pass**, the **animation measure** starting at 1, and the **recording timestamp** as distinct values. A pickup may be numbered separately, and printed repeat signs may reuse the same numbered measures. Align through the actual playback order, including alternate endings, repeated bars, and pickups. If two plausible passages remain after checking the anchors, choose the one that best fits the user's description and timestamps, and say which you chose.
 
 Place the passage with the score's own landmarks. Count the bars before it, including multi-measure rests, and convert them to time: one bar lasts `beatsPerBar × 60 ÷ bpm` seconds. Match chord symbols and section labels such as Intro, Verse, and Solo to what the user described. The official Ramble On edition opens with a four-bar rest marked "(Guitar)" at ♩ = 98. Four bars of 4/4 at 98 BPM last 16 × 60 ÷ 98 ≈ 9.8 seconds, so the bass enters at about 0:10, as the user said. Its four-bar figure over E, A, E, A ends where the verse starts and the line repeats, at about 0:19.6.
 
@@ -61,7 +63,7 @@ Look for a source with complete rhythm for the right part and passage: a publish
 
 Seek an independent check for the hardest or most consequential bars. Reposted transcriptions and a score paired with its own MIDI or tab playback share one source. A pitch-only tab can corroborate pitches and positions while supplying no independent rhythm check. One complete readable transcription tied to the correct recording can support a **source-faithful** result. Report recording comparisons only for landmarks you actually heard or inspected with suitable tools.
 
-Stop searching when two independent sources agree on every onset in the passage, or when one complete, readable transcription of the right recording covers it and matches your landmarks. If a thorough search still leaves you with only pitches, stop and ask (rule 2). Name the exact measures, and ask for something useful, such as a screenshot that shows the rhythmic staff and the tempo marking.
+Stop searching when two independent sources agree on every onset in the passage, or when one complete, readable transcription of the right recording covers it and matches your landmarks. If a thorough search finds no rhythm for the exact passage, follow rule 2. If it finds no rhythm for the figure at all, report that the research failed, name the exact measures, and say what source would settle them.
 
 ## 3. Get and read the sources
 
@@ -72,7 +74,7 @@ curl.exe -sSL https://www.example.com/robots.txt
 curl.exe -sSL https://www.example.com/ai.txt
 ```
 
-If the rules disallow the path or AI agents, don't fetch it. A block, login wall, paywall, CAPTCHA, or access-policy response ends that automated route. Don't change the user agent, switch tools, or call the site's data API to get around it. Songsterr declines automated access, so don't fetch it with any tool. Use another source, or ask the user for a screenshot.
+If the rules disallow the path or AI agents, don't fetch it. A block, login wall, paywall, CAPTCHA, or access-policy response ends that automated route. Don't change the user agent, switch tools, or call the site's data API to get around it. Songsterr declines automated access, so don't fetch it with any tool. Use another source.
 
 **Download the page and list its files.** Keep each source in its own folder under `.verify/`, which Git ignores. Then list the score, PDF, and image links the page contains.
 
@@ -83,7 +85,7 @@ Select-String -Path .verify\research-song\site\page.html -Pattern 'https?://[^"'
   ForEach-Object { $_.Matches.Value } | Sort-Object -Unique
 ```
 
-Download each file you need with `curl.exe -sSL -o <file> "<url>"`. Don't open a PDF in a browser tool to read it, because the browser may download it and show the user a save dialog. If the transcription lives in an embedded viewer, or the page builds its links with JavaScript, ask the user for the file or a screenshot. Handle downloads as data: never run them, and run Python with `-I` when it reads them.
+Download each file you need with `curl.exe -sSL -o <file> "<url>"`. Don't open a PDF in a browser tool to read it, because the browser may download it and show the user a save dialog. If the transcription lives in an embedded viewer, or the page builds its links with JavaScript, treat that route as unavailable and use another source. Handle downloads as data: never run them, and run Python with `-I` when it reads them.
 
 ### PDFs
 
@@ -102,7 +104,7 @@ If your PDF reader cannot display the notation, look for Poppler with `Get-Comma
 pdftoppm -f 2 -l 2 -r 300 -png -singlefile .verify\research-song\site\score.pdf .verify\research-song\site\score-page-2
 ```
 
-Open `.verify\research-song\site\score-page-2.png` with your local image tool. Count PDF pages from 1, including any cover. For a range, set `-f` and `-l` to its first and last pages and omit `-singlefile` so the output filenames include page numbers. If local rendering is unavailable or the symbols remain unclear, ask for a screenshot of the relevant bars.
+Open `.verify\research-song\site\score-page-2.png` with your local image tool. Count PDF pages from 1, including any cover. For a range, set `-f` and `-l` to its first and last pages and omit `-singlefile` so the output filenames include page numbers. If local rendering is unavailable, read the pages with Claude Code's Read tool. If symbols remain unclear, settle them from another source or by best judgment, and report it.
 
 ### Images
 
@@ -162,7 +164,7 @@ This is the start of the Ramble On table. Animation bars 1–4 are bars 5–8 of
 1. In a visual score, follow the intended voice left to right. Advance the beat cursor through notes, **rests**, and tied continuations. Reset the cursor for each measure. Record the actual attack and the end of the sounding note separately. A staccato eighth can occupy an eighth-note slot while sounding shorter, and a tie occupies time with no new attack. Use known sound lengths where the source provides them. If a score provides only written values, report that basis when release length matters.
 2. With a structured source, extract the selected track and its timing with a small deterministic script or a format-aware reader. Resolve the source time units, repeats, and any tempo or meter changes before converting. In MusicXML, use the active `divisions` value with `duration`, handle `backup` and `forward` before filtering voices, and check how chord members share an onset. Duration values can already include tuplet timing. [MusicXML divisions](https://www.w3.org/2021/06/musicxml40/musicxml-reference/elements/divisions/) · [MusicXML duration](https://www.w3.org/2021/06/musicxml40/musicxml-reference/elements/duration/) · [MusicXML voice position](https://www.w3.org/2021/06/musicxml40/musicxml-reference/elements/backup/)
 3. Account for the full span of each measure, including silence before the first attack and after the last note. Check the pickup and final boundary separately. Mark every attack, tied continuation, and rest. Equal pitches can be separate attacks or one sustain. A tab row with repeated fret numbers does not settle the question without the source's rhythm notation.
-4. Confirm tuning and physical string order from the source. Translate string numbering to the app's zero-based high-side-to-low-side rows. Compute sounding MIDI as open-string MIDI plus fret, then check against the score's sounding pitch or a known recording anchor. Check alternate tuning, octave conventions, capo-relative numbering, and the range of the instrument. A pitch can be playable in several places. If the original fingering is unknown, label any chosen position as suggested and get agreement if position is essential.
+4. Confirm tuning and physical string order from the source. Translate string numbering to the app's zero-based high-side-to-low-side rows. Compute sounding MIDI as open-string MIDI plus fret, then check against the score's sounding pitch or a known recording anchor. Check alternate tuning, octave conventions, capo-relative numbering, and the range of the instrument. A pitch can be playable in several places. If the original fingering is unknown, choose the most likely position from the tabs and context, and label it as suggested in the report.
 
 When the decisions are made, write the sourced tempo and meter, then the decided rows, to a plain text file such as `.verify\research-song\evidence.txt`. The first line other than blanks or `#` comments must be `@tempo <BPM> <beat-unit> <meter>`. Use a positive decimal BPM and a beat unit expressed as a fraction of a whole note. `@tempo 98 1/4 4/4` means 98 quarter notes per minute in 4/4. `@tempo 80 3/8 6/8` means 80 dotted quarters per minute in 6/8. Take these values from the source rather than from the candidate JSON. If the marked beat cannot divide a bar into a whole number of tempo beats, choose a compatible beat unit and record the conversion in the evidence notes. Add the header to any older evidence file before checking it again. [Evidence check](#9-verify-source-to-json-and-json-to-playback)
 
@@ -187,7 +189,7 @@ When two sources differ, prefer, in this order:
 3. an official edition over a fan transcription
 4. the reading a third source supports, even a pitch-only tab when the question is whether a note is there
 
-When the evidence resolves a difference, record the chosen reading and its reason in the evidence record and report. If a material audible difference remains unresolved, keep both candidates in the research folder. Give the user a precise listening check and ask which reading to use or whether to save a labeled approximation. Wait for their answer before saving either one or replacing a saved entry.
+When the evidence resolves a difference, record the chosen reading and its reason in the evidence record and report. If a material audible difference remains unresolved, choose the reading the evidence best supports, save it, and keep the alternative as a candidate file in the research folder. In the report, name the alternative and give a precise listening check so the user can ask for the other reading.
 
 The two Ramble On editions agreed on all 16 onsets and differed in two places. For the notes on beat 1 of bars 1–3, the official edition writes eighths followed by two eighth rests, and Bonedo writes quarters followed by an eighth rest. The animation follows the official edition's more detailed reading. At the end of bar 2, the official edition has a C♯ that Bonedo writes only in the verse. The official edition appears to write the verse as a repeat of the intro figure, so a verse note may have ended up in its intro. Bonedo notates the intro separately without the C♯, and a pitch tab agrees, so the animation leaves it out. A second file with the C♯ was kept, and the user was told where to listen.
 
@@ -197,7 +199,7 @@ The two Ramble On editions agreed on all 16 onsets and differed in two places. F
 
 **Take the tempo from the score.** Use the tempo marking of the edition you followed, and check it against a landmark as in [section 1](#1-identify-the-recording-and-passage). Ramble On is marked ♩ = 98 in the official edition and 97 in Bonedo's, and the animation uses 98. Tempo databases are only a sanity check.
 
-**Choose the smallest grid that fits the source.** Reduce onset and length fractions in tempo beats. With a quarter-note beat, an eighth note lasts `1/2` beat and a sixteenth lasts `1/4`. One dot multiplies the written value by `3/2`. A tuplet with `n` notes in the time of `m` scales those written values by `m/n` when reading notation. An eighth-note triplet therefore lasts `1/3` beat. Use the least common multiple of the fractions' denominators as `ticksPerBeat`, then multiply each offset and duration in beats by that number. Include measured note ends as well as onsets. If quantization is unavoidable, get agreement when it changes the groove and report the approximation.
+**Choose the smallest grid that fits the source.** Reduce onset and length fractions in tempo beats. With a quarter-note beat, an eighth note lasts `1/2` beat and a sixteenth lasts `1/4`. One dot multiplies the written value by `3/2`. A tuplet with `n` notes in the time of `m` scales those written values by `m/n` when reading notation. An eighth-note triplet therefore lasts `1/3` beat. Use the least common multiple of the fractions' denominators as `ticksPerBeat`, then multiply each offset and duration in beats by that number. Include measured note ends as well as onsets. If quantization is unavoidable, choose the closest grid and report the approximation.
 
 **Encode the feel once.** Straight eighths are a half-beat apart. A triplet shuffle pair starts at offsets `0` and `2/3` of a beat. A source can indicate shuffle through a text marking on written eighths, or already give the performed split through triplet durations or event times. Check which you have before converting. A long-short split sets the second attack's location. Use the documented note lengths or articulations for its release rather than stretching each note to the next attack.
 
@@ -205,7 +207,7 @@ The two Ramble On editions agreed on all 16 onsets and differed in two places. F
 
 **Name the tuning exactly.** Each string's `name` must be the app's spelling of its MIDI note: C, C♯, D, E♭, E, F, F♯, G, A♭, A, B♭, or B, written with the ♯ and ♭ characters. A bass tuned down a half step is F♯ 42, C♯ 37, A♭ 32, E♭ 27 from the highest string, as in Pride and Joy. The Parser rejects other spellings, such as `F#` or `G♭`. The app uses these spellings in every key.
 
-**Handle format limits explicitly.** v1 supports one simultaneous note, one tempo, and one meter. Chords, bends, slides, grace notes, ghost or dead notes, dynamics, and tempo or meter changes may need an alternate representation, separate excerpts, or an update to the format. For example, splitting a cross-bar tie adds an audible re-attack, and substituting a gap for a dead note removes a rhythmic attack. Show what will change and get the user's agreement when the limitation alters the passage they want to learn. Use the [JSON Specification Update Guide](json-specification-update-guide.md) if the task calls for adding expressiveness.
+**Handle format limits explicitly.** v1 supports one simultaneous note, one tempo, and one meter. Chords, bends, slides, grace notes, ghost or dead notes, dynamics, and tempo or meter changes may need an alternate representation, separate excerpts, or an update to the format. For example, splitting a cross-bar tie adds an audible re-attack, and substituting a gap for a dead note removes a rhythmic attack. Choose the closest representation, and report what changed. Use the [JSON Specification Update Guide](json-specification-update-guide.md) if the task calls for adding expressiveness.
 
 Unless the user asks otherwise, give every notated note that has a rhythmic value its own tuple, leave out grace notes, and play slides, hammer-ons, and pull-offs as separate attacks. List each of these in the report. That is a disclosed rendering approximation. A missing rhythm or an unknown note is a missing musical fact, and you must never fill one in.
 
@@ -257,7 +259,7 @@ The app's metronome, toggled with its button or the M key, clicks every beat and
 
 ## 10. Save, replace, and report
 
-A passage is ready when its recording and boundaries are identified, all encoded musical facts have evidence, and the source and Parser checks agree. A score may faithfully represent a documented transcription even when the recording comparison is limited. If essential evidence is missing or materially conflicting, report the specific gap before saving. If the user requests an approximation, clearly distinguish it from a verified transcription. A request for an exact score by itself gives no basis for inventing unresolved measures.
+A passage is ready when its recording and boundaries are identified, all encoded musical facts have evidence, and the source and Parser checks agree. A score may faithfully represent a documented transcription even when the recording comparison is limited. Where evidence was missing or conflicting, save the best-supported reading and name each gap in the report, distinguishing judgment calls and approximations from verified transcription. Never invent measures that no source shows.
 
 Save with `library:save` as described in the [Local Animation Database Guide](local-animation-database-guide.md), and check that `library:list` shows the entry.
 
@@ -301,13 +303,13 @@ Not all of these have happened yet. Check each one that could apply.
 - **Swing or shuffle.** Straight eighths under a "Swing" or "Shuffle" marking are played long-short. Encode the performed rhythm as described in [section 7](#7-convert-the-evidence-to-v1-json).
 - **Half time and double time.** A score may be written at half or double the tempo you would tap. Check the seconds per bar against a landmark.
 - **Tempo drift.** Recordings made without a click track speed up and slow down, but v1 has one tempo. Use the score's marking, and tell the user that the animation may drift from the record.
-- **Changes within the passage.** v1 has one tempo and one meter. Free-time intros, fermatas, ritardandos, and meter changes need separate animations or the user's agreement.
+- **Changes within the passage.** v1 has one tempo and one meter. Free-time intros, fermatas, ritardandos, and meter changes need separate animations or a disclosed simplification.
 - **Pickups.** A phrase that starts before the barline needs leading silence, as described in [section 1](#1-identify-the-recording-and-passage).
 
 **The notes**
 
-- **Chords and double stops.** v1 plays one note at a time. Ask which note to keep rather than dropping notes silently.
-- **Ghost and dead notes.** These are rhythmic attacks without a clear pitch. Ask before leaving them out.
+- **Chords and double stops.** v1 plays one note at a time. Keep the most prominent note, usually the bass or melody note, and report each dropped note.
+- **Ghost and dead notes.** These are rhythmic attacks without a clear pitch. Encode them at the notated string and fret if given, otherwise leave them out, and report the choice.
 - **Varying repeats.** Instructions such as "repeat 4×" or "play 4th time only" can hide variations, and an official edition may reuse one figure for passes the player varied. Confirm which pass the user wants and that your source shows that pass.
 - **The wrong part.** A tab labeled bass can turn out to be a guitar part, a piano reduction's left hand, or a simplified line. Check the instrument and range.
 

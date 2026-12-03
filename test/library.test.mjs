@@ -159,3 +159,31 @@ test("local command reads and removes animations by ID", { timeout: 25_000 }, as
     rmSync(scratch, { recursive: true, force: true });
   }
 });
+
+test("compact leaves no trace of removed animations in the database files", { timeout: 25_000 }, async () => {
+  const tempRoot = resolve(tmpdir());
+  const scratch = mkdtempSync(join(tempRoot, "fretboard-library-test-"));
+  const directory = join(scratch, "data");
+  const marker = "Removed passage marker 7f3a";
+  const storedBytes = () => ["library.sqlite", "library.sqlite-wal"]
+    .map((name) => join(directory, name))
+    .filter((path) => existsSync(path))
+    .map((path) => readFileSync(path).toString("latin1"))
+    .join("");
+  try {
+    const { animation } = readOutput(await runCommand(directory, "save", example.replace('"title": "Example"', `"title": "${marker}"`)));
+    readOutput(await runCommand(directory, ["remove", animation.id]));
+    assert.ok(storedBytes().includes(marker), "removal alone should leave the old bytes, or this test proves nothing");
+
+    assert.deepEqual(readOutput(await runCommand(directory, "compact")), { status: "compacted", animations: 1 });
+    assert.equal(storedBytes().includes(marker), false);
+    assert.deepEqual(readOutput(await runCommand(directory, "list")).map(({ title }) => title), [JSON.parse(bundled).title]);
+
+    const extra = await runCommand(directory, ["compact", "now"]);
+    assert.equal(extra.status, 1);
+    assert.match(extra.stderr, /Unrecognized command/);
+  } finally {
+    assert.equal(dirname(scratch), tempRoot);
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
