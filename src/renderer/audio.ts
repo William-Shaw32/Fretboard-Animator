@@ -7,9 +7,15 @@ interface Voice {
   offset: number;
 }
 
+const maxAudioBufferBytes = 128 * 1024 * 1024;
+
 function renderAudio(context: AudioContext, passage: Passage): AudioBuffer {
   const rate = context.sampleRate;
-  const buffer = context.createBuffer(1, Math.ceil(passage.duration * rate), rate);
+  const sampleCount = Math.ceil(passage.duration * rate);
+  if (sampleCount * Float32Array.BYTES_PER_ELEMENT > maxAudioBufferBytes) {
+    throw new RangeError("This animation is too long for playback at the current audio sample rate.");
+  }
+  const buffer = context.createBuffer(1, sampleCount, rate);
   const samples = buffer.getChannelData(0);
   for (const note of passage.notes) {
     const first = Math.round(note.start * rate);
@@ -75,6 +81,14 @@ export class PassagePlayer {
     if (resume && this.context && this.buffer && this.pausedAt < this.passage.duration) {
       this.startVoice(this.context, this.buffer);
     }
+  }
+
+  dispose(): void {
+    this.pause();
+    const context = this.context;
+    this.context = undefined;
+    this.buffer = undefined;
+    if (context) void context.close().catch(error => console.error("Could not close the audio device.", error));
   }
 
   private startVoice(context: AudioContext, buffer: AudioBuffer): void {

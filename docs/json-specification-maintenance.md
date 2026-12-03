@@ -60,7 +60,7 @@ Raw-text checks precede ordinary JSON decoding when decoding would discard the e
 
 Keep one shared validation pipeline for the player, file import, library, and future MCP tools. A structural schema, if introduced, and the executable checks must agree on the wire format. Put calculations and cross-field rules at the layer that can enforce them. Return a useful error that identifies the version, field, measure, or event when available. Treat metadata from imported JSON as text and route the document only through data parsing and score handling.
 
-Distinguish verified checks from gaps in the current app. The v1 specification describes stricter file requirements than the current decoded-object Parser enforces. For each affected rule, either exercise its actual enforcement path or identify it as an authoring rule whose runtime enforcement is still pending. Keep that distinction explicit in the specification and the change summary. Exercise the real entry point when verifying what the app enforces.
+The local save command and desktop player both validate score text through `readPassageJson`. The command additionally validates UTF-8 bytes before handing text to the Parser. Exercise the real entry points when verifying checks. If a change leaves a gap between an authoring rule and runtime enforcement, describe the gap in the specification and the change summary.
 
 ## 6. Test with real example JSON
 

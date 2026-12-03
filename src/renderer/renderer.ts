@@ -1,6 +1,7 @@
 import { PassagePlayer } from "./audio.js";
 import { FretboardView, type FretboardMode } from "./fretboard.js";
-import { noteAt, readPassage, type Passage, type TimedNote } from "./score.js";
+import { mountLibrary } from "./library-view.js";
+import { noteAt, readPassageJson, type Passage, type TimedNote } from "./score.js";
 
 function required<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -18,7 +19,7 @@ function formatTime(seconds: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
-function mount(passage: Passage): void {
+function mount(passage: Passage): () => void {
   const canvas = required<HTMLCanvasElement>("fretboard");
   const playButton = required<HTMLButtonElement>("play-button");
   const replayButton = required<HTMLButtonElement>("replay-button");
@@ -31,6 +32,9 @@ function mount(passage: Passage): void {
   const fitButton = required<HTMLButtonElement>("fit-button");
   const fullButton = required<HTMLButtonElement>("full-button");
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const listeners = new AbortController();
+  const { signal } = listeners;
+  const initialView = canvas.dataset.view === "full" ? "full" : "fit";
   const view = new FretboardView(canvas, {
     strings: passage.tuning,
     fretCount: passage.fretCount,
@@ -42,9 +46,14 @@ function mount(passage: Passage): void {
   const instrument = passage.performer ? `${passage.performer} on ${passage.instrument.toLowerCase()}` : passage.instrument;
   updateText("piece-detail", `${instrument} · ${passage.bpm} BPM`);
   updateText("piece-range", [passage.section, passage.recordingRange].filter(Boolean).join(" · "));
-  updateText("tuning-readout", [...passage.tuning].reverse().map(string => string.name).join(" · "));
+  const tuning = required("tuning-readout");
+  tuning.title = [...passage.tuning].reverse().map(string => string.name).join(" · ");
+  tuning.textContent = tuning.title;
   updateText("duration", formatTime(passage.duration));
   canvas.setAttribute("aria-label", `${passage.tuning.length}-string ${passage.instrument.toLowerCase()} fretboard`);
+  noteReadout.textContent = "—";
+  status.classList.add("sr-only");
+  status.textContent = "Ready";
 
   const player = new PassagePlayer(passage, () => {
     updateTransport();
@@ -126,18 +135,22 @@ function mount(passage: Passage): void {
     updateTransport();
     try {
       await player.play();
-      if (player.playing) {
+      if (!signal.aborted && player.playing) {
         status.classList.add("sr-only");
         status.textContent = "Playing.";
       }
     } catch (error) {
-      status.classList.remove("sr-only");
-      status.textContent = "Audio playback could not start.";
-      console.error(error);
+      if (!signal.aborted) {
+        status.classList.remove("sr-only");
+        status.textContent = error instanceof RangeError ? error.message : "Audio playback could not start.";
+        console.error(error);
+      }
     } finally {
       starting = false;
-      updateTransport();
-      refresh();
+      if (!signal.aborted) {
+        updateTransport();
+        refresh();
+      }
     }
   }
 
@@ -159,19 +172,19 @@ function mount(passage: Passage): void {
     fullButton.setAttribute("aria-pressed", String(mode === "full"));
   }
 
-  playButton.addEventListener("click", togglePlayback);
+  playButton.addEventListener("click", togglePlayback, { signal });
   replayButton.addEventListener("click", () => {
     player.seek(0);
     void play();
-  });
-  fitButton.addEventListener("click", () => setView("fit"));
-  fullButton.addEventListener("click", () => setView("full"));
+  }, { signal });
+  fitButton.addEventListener("click", () => setView("fit"), { signal });
+  fullButton.addEventListener("click", () => setView("full"), { signal });
   document.addEventListener("keydown", event => {
     if (event.code !== "Space" || event.repeat || event.altKey || event.ctrlKey || event.metaKey ||
         (event.target instanceof HTMLElement && event.target.closest("button, input, a, textarea, select, [contenteditable]"))) return;
     event.preventDefault();
     togglePlayback();
-  });
+  }, { signal });
 
   progress.addEventListener("pointerdown", event => {
     if (event.button !== 0 || scrub) return;
@@ -179,40 +192,39 @@ function mount(passage: Passage): void {
     player.pause();
     updateTransport();
     refresh();
-  });
+  }, { signal });
   progress.addEventListener("input", () => {
     player.seek(progress.valueAsNumber / Number(progress.max) * passage.duration);
     updateTransport();
     refresh();
-  });
+  }, { signal });
   function finishScrub(event: PointerEvent): void {
     if (!scrub || scrub.pointerId !== event.pointerId) return;
     const { resume } = scrub;
     scrub = undefined;
     if (resume && player.position < passage.duration) void play();
   }
-  window.addEventListener("pointerup", finishScrub);
-  window.addEventListener("pointercancel", finishScrub);
+  window.addEventListener("pointerup", finishScrub, { signal });
+  window.addEventListener("pointercancel", finishScrub, { signal });
 
-  setView("fit");
+  progress.disabled = false;
+  fitButton.disabled = false;
+  fullButton.disabled = false;
+  setView(initialView);
   updateTransport();
   refresh();
+  return () => {
+    listeners.abort();
+    if (frameId) cancelAnimationFrame(frameId);
+    player.dispose();
+    view.dispose();
+  };
 }
 
-async function load(): Promise<void> {
-  const status = required("transport-status");
-  try {
-    const response = await fetch(new URL("./t-bone-shuffle.json", import.meta.url));
-    if (!response.ok) throw new Error("Could not read the bundled animation.");
-    mount(readPassage(await response.json()));
-    status.textContent = "Ready";
-  } catch (error) {
-    status.classList.remove("sr-only");
-    status.textContent = "The animation could not be loaded.";
-    required<HTMLButtonElement>("play-button").disabled = true;
-    required<HTMLButtonElement>("replay-button").disabled = true;
-    console.error(error);
-  }
-}
-
-void load();
+let unmountPlayer: (() => void) | undefined;
+mountLibrary(json => {
+  const passage = readPassageJson(json);
+  const previousPlayer = unmountPlayer;
+  unmountPlayer = mount(passage);
+  previousPlayer?.();
+});

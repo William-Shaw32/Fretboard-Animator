@@ -1,5 +1,8 @@
 import { join } from "node:path";
-import { app, BrowserWindow, Menu, nativeTheme, protocol, session } from "electron";
+import { app, BrowserWindow, ipcMain, Menu, nativeTheme, protocol, session } from "electron";
+import type { IpcMainInvokeEvent } from "electron";
+import { openLibrary } from "./library.cjs";
+import type { AnimationLibrary } from "./library.cjs";
 
 const scheme = "app";
 const host = "fretboard";
@@ -24,6 +27,38 @@ protocol.registerSchemesAsPrivileged([
 app.setName("Fretboard Animator");
 
 let mainWindow: BrowserWindow | null = null;
+let library: Promise<AnimationLibrary> | undefined;
+let openDatabase: AnimationLibrary | undefined;
+
+function getLibrary(): Promise<AnimationLibrary> {
+  return library ??= openLibrary().then(
+    (database) => openDatabase = database,
+    (error: unknown) => {
+      library = undefined;
+      throw error;
+    },
+  );
+}
+
+function checkLibraryCaller(event: IpcMainInvokeEvent): void {
+  if (!mainWindow || event.sender !== mainWindow.webContents ||
+      event.senderFrame !== event.sender.mainFrame || event.senderFrame.url !== appUrl) {
+    throw new Error("The animation library is only accessible from the player.");
+  }
+}
+
+ipcMain.handle("animation-library:list", async (event) => {
+  checkLibraryCaller(event);
+  return (await getLibrary()).list();
+});
+
+ipcMain.handle("animation-library:read", async (event, id: unknown) => {
+  checkLibraryCaller(event);
+  if (typeof id !== "string" || !/^[0-9a-f]{64}$/.test(id)) {
+    throw new Error("Invalid animation ID.");
+  }
+  return (await getLibrary()).read(id);
+});
 
 async function openWindow(): Promise<void> {
   const window = new BrowserWindow({
@@ -35,6 +70,7 @@ async function openWindow(): Promise<void> {
     minHeight: 600,
     show: false,
     webPreferences: {
+      preload: join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -81,6 +117,8 @@ void app.whenReady().then(async () => {
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });
+
+app.on("will-quit", () => openDatabase?.close());
 
 function reportStartupError(error: unknown): void {
   console.error("Could not open Fretboard Animator.", error);

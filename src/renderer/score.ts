@@ -1,3 +1,5 @@
+import { decodeScoreJson } from "./score-json.js";
+
 interface TunedString {
   name: string;
   midi: number;
@@ -38,58 +40,102 @@ export interface Passage extends Score {
 }
 
 const pitchNames = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
+const passageKeys = new Set([
+  "schemaVersion", "title", "artist", "performer", "instrument", "section", "recordingRange",
+  "fretCount", "tuning", "bpm", "beatsPerBar", "ticksPerBeat", "bars",
+]);
+const tuningKeys = new Set(["name", "midi"]);
 
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function text(value: unknown): value is string {
-  return typeof value === "string" && value.trim().length > 0;
 }
 
 function integer(value: unknown, min: number, max = Number.MAX_SAFE_INTEGER): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max;
 }
 
+function displayString(input: Record<string, unknown>, key: string): string {
+  const value = input[key];
+  if (!Object.hasOwn(input, key) || typeof value !== "string" || !value.trim()) {
+    throw new Error(`${key} must be a nonblank string.`);
+  }
+  return value;
+}
+
+function checkKeys(input: Record<string, unknown>, allowed: ReadonlySet<string>, label: string): void {
+  for (const key of Object.keys(input)) {
+    if (!allowed.has(key)) throw new Error(`${label} contains the unknown key ${JSON.stringify(key)}.`);
+  }
+}
+
+export function readPassageJson(source: string): Passage {
+  return readPassage(decodeScoreJson(source));
+}
+
 export function readPassage(input: unknown): Passage {
-  if (!object(input) || input.schemaVersion !== 1) {
-    throw new Error("Unsupported animation format.");
+  if (!object(input) || !Object.hasOwn(input, "schemaVersion") || input.schemaVersion !== 1) {
+    throw new Error("Unsupported animation format. schemaVersion must be 1.");
   }
-  const { title, artist, performer, instrument, section, recordingRange, fretCount,
-    tuning, bpm, beatsPerBar, ticksPerBeat, bars } = input;
-  if (!text(title) || !text(artist) || !text(instrument) || !text(section) ||
-      (performer !== undefined && !text(performer)) || (recordingRange !== undefined && !text(recordingRange))) {
-    throw new Error("The animation is missing its title, credits, or section.");
+  checkKeys(input, passageKeys, "Animation");
+  const title = displayString(input, "title");
+  const artist = displayString(input, "artist");
+  const performer = Object.hasOwn(input, "performer") ? displayString(input, "performer") : undefined;
+  const instrument = displayString(input, "instrument");
+  const section = displayString(input, "section");
+  const recordingRange = Object.hasOwn(input, "recordingRange") ? displayString(input, "recordingRange") : undefined;
+  const { fretCount, tuning: rawTuning, bpm, beatsPerBar, ticksPerBeat, bars } = input;
+
+  if (!integer(fretCount, 1, 36)) throw new Error("fretCount must be an integer from 1 through 36.");
+  if (!Array.isArray(rawTuning) || rawTuning.length === 0) {
+    throw new Error("tuning must contain at least one string object.");
   }
-  if (!integer(fretCount, 1, 36) || !Array.isArray(tuning) || tuning.length === 0 ||
-      !tuning.every((item): item is TunedString => object(item) && text(item.name) && integer(item.midi, 0, 127 - fretCount))) {
-    throw new Error("The animation has an invalid fret count or tuning.");
+  const maxOpenPitch = 127 - fretCount;
+  const tuning = rawTuning.map((item: unknown, index): TunedString => {
+    const label = `tuning[${index}]`;
+    if (!object(item)) throw new Error(`${label} must be a string object.`);
+    checkKeys(item, tuningKeys, label);
+    const { name, midi } = item;
+    if (!integer(midi, 0, maxOpenPitch)) {
+      throw new Error(`${label}.midi must be an integer from 0 through ${maxOpenPitch}.`);
+    }
+    const pitch = pitchNames[midi % pitchNames.length];
+    if (name !== pitch) throw new Error(`${label}.name must be ${pitch} for MIDI pitch ${midi}.`);
+    return { name, midi };
+  });
+
+  if (typeof bpm !== "number" || !Number.isFinite(bpm) || bpm <= 0) {
+    throw new Error("bpm must be a finite positive number.");
   }
-  if (typeof bpm !== "number" || !Number.isFinite(bpm) || bpm <= 0 ||
-      !integer(beatsPerBar, 1) || !integer(ticksPerBeat, 1) || !Array.isArray(bars) || bars.length === 0) {
-    throw new Error("The animation has no usable tempo or measures.");
-  }
+  if (!integer(beatsPerBar, 1)) throw new Error("beatsPerBar must be a positive safe integer.");
+  if (!integer(ticksPerBeat, 1)) throw new Error("ticksPerBeat must be a positive safe integer.");
+  if (!Array.isArray(bars) || bars.length === 0) throw new Error("bars must contain at least one measure.");
 
   const ticksPerBar = beatsPerBar * ticksPerBeat;
+  if (!Number.isSafeInteger(ticksPerBar)) throw new Error("The tick count per measure exceeds the safe integer range.");
+  if (!Number.isSafeInteger(bars.length * ticksPerBar)) {
+    throw new Error("The total tick count exceeds the safe integer range.");
+  }
+
   const tickDuration = 60 / bpm / ticksPerBeat;
   const barDuration = ticksPerBar * tickDuration;
   const duration = bars.length * barDuration;
-  const stringCount = tuning.length;
-  const maxFret = fretCount;
-  if (!Number.isSafeInteger(ticksPerBar) || !Number.isFinite(duration) || duration <= 0) {
-    throw new Error("The animation has an invalid duration.");
+  if (!Number.isFinite(duration) || duration <= 0) {
+    throw new Error("The calculated animation duration must be finite and positive.");
   }
+  const maxFret = fretCount;
 
   function readBar(rawBar: unknown, index: number): ScoreNote[] {
-    if (!Array.isArray(rawBar)) throw new Error(`Measure ${index + 1} is invalid.`);
+    if (!Array.isArray(rawBar)) throw new Error(`Measure ${index + 1} must be an array of note tuples.`);
     let previousEnd = 0;
-    return rawBar.map((item: unknown) => {
-      if (!Array.isArray(item) || item.length !== 4 ||
-          !integer(item[0], previousEnd, ticksPerBar - 1) || !integer(item[1], 1, ticksPerBar - item[0]) ||
-          !integer(item[2], 0, stringCount - 1) || !integer(item[3], 0, maxFret)) {
-        throw new Error(`Measure ${index + 1} has a note outside the timing, tuning, or fret range.`);
-      }
+    return rawBar.map((item: unknown, noteIndex): ScoreNote => {
+      const label = `Measure ${index + 1}, note ${noteIndex + 1}`;
+      if (!Array.isArray(item) || item.length !== 4) throw new Error(`${label} must have exactly four integers.`);
       const [onset, length, string, fret] = item;
+      if (!integer(onset, 0, ticksPerBar - 1)) throw new Error(`${label} has a starting tick outside its measure.`);
+      if (onset < previousEnd) throw new Error(`${label} overlaps an earlier note or is out of order.`);
+      if (!integer(length, 1, ticksPerBar - onset)) throw new Error(`${label} has a duration outside its measure.`);
+      if (!integer(string, 0, tuning.length - 1)) throw new Error(`${label} selects a string outside the tuning.`);
+      if (!integer(fret, 0, maxFret)) throw new Error(`${label} selects a fret outside the fretboard.`);
       previousEnd = onset + length;
       return [onset, length, string, fret];
     });

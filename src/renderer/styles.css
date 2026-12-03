@@ -69,7 +69,13 @@ h1, h2, p, dl, dd { margin: 0; }
   max-width: 1600px;
   margin: 0 auto;
   padding: clamp(27px, 4.8vw, 72px) clamp(24px, 4.3vw, 74px) clamp(24px, 4.3vw, 64px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(245px, 23vw, 318px);
+  align-items: start;
+  gap: clamp(22px, 2.7vw, 38px);
 }
+
+.player-workspace { min-width: 0; }
 
 .piece-header {
   display: flex;
@@ -94,16 +100,19 @@ h1, h2, p, dl, dd { margin: 0; }
   color: var(--muted);
   font-size: clamp(13px, 1.15vw, 15px);
   margin-top: 10px;
+  overflow-wrap: anywhere;
 }
 
 .piece-meta {
   flex: 0 0 auto;
+  max-width: 36%;
   display: grid;
   gap: 4px;
   align-self: flex-end;
   padding-bottom: 2px;
   font-size: 12px;
   text-align: right;
+  overflow-wrap: anywhere;
 }
 
 #piece-detail {
@@ -138,23 +147,29 @@ h1, h2, p, dl, dd { margin: 0; }
 .board-label {
   display: flex;
   align-items: center;
+  min-width: 0;
   gap: 13px;
   white-space: nowrap;
 }
 
 .board-label h2 {
+  flex: none;
   font-size: 13px;
   letter-spacing: -.012em;
   font-weight: 650;
 }
 
 .board-divider {
+  flex: none;
   height: 16px;
   width: 1px;
   background: #414141;
 }
 
 .tuning {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--muted);
   font-family: Consolas, "Cascadia Mono", monospace;
   font-size: 12px;
@@ -162,6 +177,7 @@ h1, h2, p, dl, dd { margin: 0; }
 }
 
 .view-switch {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -355,6 +371,90 @@ h1, h2, p, dl, dd { margin: 0; }
 
 #bar-readout { white-space: nowrap; }
 
+.library {
+  min-width: 0;
+  border: 1px solid var(--panel-edge);
+  border-radius: 15px;
+  background: #151515;
+  box-shadow: 0 12px 28px #0004;
+}
+
+.library-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 15px 17px;
+  border-bottom: 1px solid #2d2d2d;
+  border-radius: 14px 14px 0 0;
+  background: linear-gradient(180deg, #202020, #1a1a1a);
+}
+
+.library-header h2 {
+  font-size: 14px;
+  font-weight: 660;
+  letter-spacing: -.015em;
+}
+
+.library-count {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}
+
+.animation-list {
+  max-height: min(62vh, 570px);
+  min-height: 0;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #555 #151515;
+}
+
+.animation-item + .animation-item { margin-top: 2px; }
+
+.animation-button {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 11px 12px 12px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: var(--paper);
+  background: transparent;
+  text-align: left;
+  overflow-wrap: anywhere;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.animation-button:hover { background: #222; }
+
+.animation-button[aria-current="true"] {
+  border-color: #444;
+  background: #2a2a2a;
+}
+
+.animation-button[aria-current="true"]::before {
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: -1px;
+  width: 2px;
+  border-radius: 2px;
+  background: #ededed;
+  content: "";
+}
+
+.animation-button:focus-visible { outline-offset: -2px; }
+.animation-title { font-weight: 640; }
+.animation-artist { color: #cecece; font-size: 12px; }
+.animation-detail, .library-status { color: var(--muted); font-size: 12px; }
+.animation-detail { margin-top: 3px; }
+.library-status { padding: 12px 17px; }
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -365,6 +465,11 @@ h1, h2, p, dl, dd { margin: 0; }
   clip: rect(0,0,0,0);
   white-space: nowrap;
   border: 0;
+}
+
+@media (max-width: 980px) {
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .animation-list { max-height: min(50vh, 360px); }
 }
 
 @media (max-width: 740px) {

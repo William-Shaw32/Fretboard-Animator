@@ -1,0 +1,113 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { noteAt, readPassageJson } from "../dist/renderer/score.js";
+
+const spec = readFileSync(new URL("../docs/json-specification-v1.md", import.meta.url), "utf8");
+const example = spec.match(/```json\r?\n([\s\S]*?)\r?\n```/)[1];
+const bundled = readFileSync(new URL("../src/renderer/t-bone-shuffle.json", import.meta.url), "utf8");
+const command = fileURLToPath(new URL("../dist/library-command.cjs", import.meta.url));
+
+test("spec example and bundled animation keep their existing timing and pitches", () => {
+  const passage = readPassageJson(example);
+  assert.equal(passage.duration, 4);
+  assert.deepEqual(passage.notes.map(({ pitch, octave }) => `${pitch}${octave}`), ["E1", "F♯1", "B1", "E2"]);
+  assert.equal(noteAt(passage, 0.5)?.pitch, "B");
+  assert.equal(noteAt(passage, 1), undefined);
+  assert.equal(noteAt(passage, 2), undefined);
+
+  const sample = readPassageJson(bundled);
+  assert.equal(sample.notes.length, 51);
+  assert.equal(sample.bars.length, 12);
+  assert.ok(Math.abs(sample.duration - 22.153846153846153) < 1e-12);
+  assert.equal(noteAt(sample, 0)?.pitch, "B");
+});
+
+test("Parser enforces the v1 text, shape, and timing rules", () => {
+  assert.equal(readPassageJson(example.replace('"bpm": 120', '"bpm": 127.5')).bpm, 127.5);
+  for (const [text, reason] of [
+    [example.replace('"bpm": 120', '"bpm": 120, "b\\u0070m": 120'), /appears more than once/],
+    [example.replace('"bpm": 120', '"bpm": 12e1'), /bpm.*decimal/],
+    [example.replace('"fretCount": 20', '"fretCount": 20.0'), /fretCount.*integer/],
+    [example.replace('[[0, 2, 3, 0]', '[[-0, 2, 3, 0]'), /bars.*integer/],
+    [example.replace('"title":', '"extra": true, "title":'), /unknown key "extra"/],
+    [example.replace('"name": "G"', '"name": "F"'), /tuning\[0\]\.name/],
+    [example.replace('"schemaVersion": 1', '"schemaVersion": 2'), /schemaVersion/],
+    [example.replace('"ticksPerBeat": 3', '"ticksPerBeat": 2000000000000000'), /total tick count/],
+    [example.replace('[2, 1, 3, 2]', '[1, 1, 3, 2]'), /Measure 1, note 2.*overlaps/],
+    [`\uFEFF${example}`, /Invalid animation JSON/],
+  ]) {
+    assert.throws(() => readPassageJson(text), reason);
+  }
+});
+
+function runCommand(directory, action, input = "") {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", command, action], {
+      env: { ...process.env, FRETBOARD_ANIMATOR_DATA_DIR: directory },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    child.once("error", reject);
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
+    child.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
+    child.once("close", (status) => resolve({ status, stdout, stderr }));
+    child.stdin.on("error", (error) => { if (error.code !== "EPIPE") reject(error); });
+    child.stdin.end(input);
+  });
+}
+
+function readOutput({ status, stderr, stdout }) {
+  assert.equal(status, 0, stderr);
+  assert.equal(stderr, "");
+  return JSON.parse(stdout);
+}
+
+test("local command validates before writing, then persists and deduplicates concurrent saves", { timeout: 25_000 }, async () => {
+  const tempRoot = resolve(tmpdir());
+  const scratch = mkdtempSync(join(tempRoot, "fretboard-library-test-"));
+  const directory = join(scratch, "data");
+  try {
+    const invalidBytes = await runCommand(directory, "save", Buffer.from([0xc3, 0x28]));
+    assert.equal(invalidBytes.status, 1);
+    assert.equal(invalidBytes.stdout, "");
+    assert.match(invalidBytes.stderr, /valid UTF-8/);
+    const invalidScore = await runCommand(directory, "save", example.replace('"schemaVersion": 1', '"schemaVersion": 99'));
+    assert.equal(invalidScore.status, 1);
+    assert.match(invalidScore.stderr, /schemaVersion/);
+    assert.equal(existsSync(directory), false);
+
+    const score = { ...JSON.parse(example), title: "Étude ♯", performer: "Zoë" };
+    const reordered = Object.fromEntries(Object.entries(score).reverse());
+    const results = (await Promise.all([
+      runCommand(directory, "save", JSON.stringify(score, null, 2)),
+      runCommand(directory, "save", JSON.stringify(reordered)),
+    ])).map(readOutput);
+    assert.deepEqual(results.map(({ status }) => status).sort(), ["already-saved", "saved"]);
+    assert.deepEqual(results[0].animation, results[1].animation);
+
+    const before = readOutput(await runCommand(directory, "list"));
+    assert.deepEqual(before.map(({ title }) => title), [score.title, JSON.parse(bundled).title]);
+    assert.equal(before[0].performer, score.performer);
+
+    const invalidUpdate = await runCommand(directory, "save", JSON.stringify({ ...score, fretCount: 0 }));
+    assert.equal(invalidUpdate.status, 1);
+    assert.match(invalidUpdate.stderr, /fretCount/);
+    assert.deepEqual(readOutput(await runCommand(directory, "list")), before);
+
+    const revision = readOutput(await runCommand(directory, "save", JSON.stringify({ ...score, section: "Actual second section" })));
+    assert.equal(revision.status, "saved");
+    assert.notEqual(revision.animation.id, results[0].animation.id);
+    const after = readOutput(await runCommand(directory, "list"));
+    assert.deepEqual(after.slice(1), before);
+    assert.deepEqual(after[0], revision.animation);
+  } finally {
+    assert.equal(dirname(scratch), tempRoot);
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
