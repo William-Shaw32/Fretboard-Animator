@@ -2,6 +2,8 @@ export interface FretboardSpec {
   strings: readonly { name: string }[];
   fretCount: number;
   usedFrets: readonly number[];
+  /** Frets on the player's instrument. Higher frets are drawn faded, as frets the player doesn't have. */
+  playerFrets?: number;
 }
 
 export interface FretboardNote {
@@ -188,17 +190,35 @@ function drawNeck(context: CanvasRenderingContext2D, layout: Layout): void {
   }
 }
 
+// Fades the frets beyond the player's instrument, so a passage that needs them is obvious from the start.
+function drawMissingFrets(context: CanvasRenderingContext2D, layout: Layout, playerFrets: number): void {
+  const missing = layout.frets.filter(fret => fret.number > playerFrets);
+  if (!missing.length) return;
+  const start = missing[0].left;
+  const end = layout.right;
+  const shade = context.createLinearGradient(start, 0, start + Math.min(40, end - start), 0);
+  shade.addColorStop(0, "rgba(13,13,13,0.4)");
+  shade.addColorStop(1, "rgba(13,13,13,0.68)");
+  context.save();
+  traceNeck(context, layout);
+  context.clip();
+  context.fillStyle = shade;
+  context.fillRect(start, 0, end - start + 1, layout.middle * 2 + layout.height);
+  context.restore();
+}
+
 function drawFurniture(
   context: CanvasRenderingContext2D,
   layout: Layout,
-  strings: FretboardSpec["strings"]
+  strings: FretboardSpec["strings"],
+  playerFrets: number
 ): void {
   const { left, right, frets, numbersY, stringCount } = layout;
   context.textAlign = "center";
   context.textBaseline = "middle";
   context.font = `600 11px ${figures}`;
   for (const fret of frets) {
-    context.fillStyle = inlays.has(fret.number) ? "#ababab" : "#777777";
+    context.fillStyle = fret.number > playerFrets ? "#454545" : inlays.has(fret.number) ? "#ababab" : "#777777";
     context.fillText(String(fret.number), fret.center, numbersY);
   }
 
@@ -427,7 +447,9 @@ export class FretboardView {
     this.layout = makeLayout(this.width, this.height, this.spec.strings.length, range);
     this.backdropContext.clearRect(0, 0, this.width, this.height);
     drawNeck(this.backdropContext, this.layout);
-    drawFurniture(this.backdropContext, this.layout, this.spec.strings);
+    const playerFrets = this.spec.playerFrets ?? Infinity;
+    drawFurniture(this.backdropContext, this.layout, this.spec.strings, playerFrets);
+    drawMissingFrets(this.backdropContext, this.layout, playerFrets);
     this.draw();
   }
 

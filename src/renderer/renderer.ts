@@ -14,6 +14,10 @@ function updateText(id: string, value: string): void {
   if (element) element.textContent = value;
 }
 
+// Frets on the player's own instrument. The full view always shows this many, whatever the animation's
+// fretCount, which only bounds the frets a score may use. A future setting can let the player change it.
+const playerFretCount = 20;
+
 // The metronome setting outlives each mounted animation, so it stays on when another one opens.
 let metronomeOn = false;
 
@@ -39,10 +43,14 @@ function mount(passage: Passage): () => void {
   const listeners = new AbortController();
   const { signal } = listeners;
   const initialView = canvas.dataset.view === "full" ? "full" : "fit";
+  const usedFrets = passage.notes.map(note => note.fret);
   const view = new FretboardView(canvas, {
     strings: passage.tuning,
-    fretCount: passage.fretCount,
-    usedFrets: passage.notes.map(note => note.fret)
+    // A passage that goes past the player's neck gets a longer neck for the whole animation,
+    // with the extra frets faded, so the player sees from the start that their instrument is short.
+    fretCount: Math.max(playerFretCount, ...usedFrets),
+    usedFrets,
+    playerFrets: playerFretCount
   });
 
   updateText("piece-title", passage.title);

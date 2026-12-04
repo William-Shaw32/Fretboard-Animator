@@ -24,10 +24,10 @@ When changing the format, follow the [JSON Specification Update Guide](json-spec
 | `title` | Yes | Display string. Song or exercise title. |
 | `artist` | Yes | Display string. Artist or recording credit. |
 | `performer` | No | Display string. Musician who played the instrument being animated. |
-| `instrument` | Yes | Display string, typically `"Bass"` or `"Guitar"`. The tuning and fret count define the instrument geometry. |
+| `instrument` | Yes | Display string, typically `"Bass"` or `"Guitar"`. The tuning defines the strings, and the fret count bounds the playable frets. |
 | `section` | Yes | Display string, such as `"First solo chorus"`. |
 | `recordingRange` | No | Display string for the location in the source recording, such as `"0:46–1:07"`. This is a label. Playback starts at zero and is timed entirely by the encoded measures. |
-| `fretCount` | Yes | Integer from 1 through 36. The highest available numbered fret. The open string is fret 0. |
+| `fretCount` | Yes | Integer from 1 through 36. The highest available numbered fret. The open string is fret 0. It bounds the valid frets and open-string pitches. It doesn't set the length of the displayed fretboard, which the player chooses. |
 | `tuning` | Yes | Nonempty array of string objects in fretboard display order. |
 | `bpm` | Yes | Finite positive JSON number giving beats per minute. Write it in decimal notation, such as `130` or `127.5`. The same tempo applies to the whole passage. |
 | `beatsPerBar` | Yes | Positive integer. The number of tempo beats in every measure. |
