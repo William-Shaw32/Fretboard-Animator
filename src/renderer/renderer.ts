@@ -20,8 +20,82 @@ function updateText(id: string, value: string): void {
 // fretCount, which only bounds the frets a score may use. A future setting can let the player change it.
 const playerFretCount = 20;
 
-// The metronome setting outlives each mounted animation, so it stays on when another one opens.
+// These settings outlive each mounted animation, so they stay as the player left them when another one opens.
 let metronomeOn = false;
+// The whole neck until the player picks "Fit to animation".
+let viewMode: FretboardMode = "full";
+
+// Standard four-string bass, shown on the empty neck before an animation is opened.
+const emptyTuning = [
+  { name: "G", midi: 43 },
+  { name: "D", midi: 38 },
+  { name: "A", midi: 33 },
+  { name: "E", midi: 28 },
+];
+
+/** "Bass Fretboard": the heading names the instrument shown. */
+function showInstrument(instrument: string): void {
+  const name = instrument.trim();
+  updateText("board-title", `${name.charAt(0).toUpperCase()}${name.slice(1)} Fretboard`);
+}
+
+function showTuning(tuning: readonly { name: string }[]): void {
+  const readout = required("tuning-readout");
+  readout.title = [...tuning].reverse().map(string => string.name).join(" · ");
+  readout.textContent = readout.title;
+}
+
+function showMetronome(button: HTMLElement): void {
+  button.setAttribute("aria-pressed", String(metronomeOn));
+}
+
+/**
+ * The state before any animation is opened: an empty full neck in standard bass tuning. Fields with nothing to
+ * show are blank but keep their space, so opening an animation fills them in without moving anything. The
+ * metronome can be set ahead of time.
+ */
+function mountEmpty(): () => void {
+  const canvas = required<HTMLCanvasElement>("fretboard");
+  const player = required("player");
+  const fitButton = required<HTMLButtonElement>("fit-button");
+  const fullButton = required<HTMLButtonElement>("full-button");
+  const metronomeButton = required<HTMLButtonElement>("metronome-button");
+  const status = required("transport-status");
+  const listeners = new AbortController();
+  const view = new FretboardView(canvas, { strings: emptyTuning, fretCount: playerFretCount, usedFrets: [], playerFrets: playerFretCount });
+  view.setMode("full");
+  player.dataset.empty = "";
+  for (const id of ["piece-title", "piece-credit", "piece-detail", "piece-range"]) updateText(id, "");
+  showInstrument("Bass");
+  showTuning(emptyTuning);
+  canvas.setAttribute("aria-label", "4-string bass fretboard, standard tuning");
+  fitButton.disabled = true;
+  fitButton.setAttribute("aria-pressed", "false");
+  fullButton.disabled = false;
+  fullButton.setAttribute("aria-pressed", "true");
+  metronomeButton.disabled = false;
+  metronomeButton.style.setProperty("--beat", String(metronomeOn ? 1 : 0));
+  showMetronome(metronomeButton);
+  const toggle = (): void => {
+    metronomeOn = !metronomeOn;
+    showMetronome(metronomeButton);
+    metronomeButton.style.setProperty("--beat", String(metronomeOn ? 1 : 0));
+    status.textContent = metronomeOn ? "Metronome on." : "Metronome off.";
+  };
+  metronomeButton.addEventListener("click", toggle, { signal: listeners.signal });
+  document.addEventListener("keydown", event => {
+    if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
+    const target = event.target instanceof HTMLElement ? event.target : undefined;
+    if (event.key.toLowerCase() !== "m" || target?.closest("input:not([type=range]), textarea, select, [contenteditable]")) return;
+    event.preventDefault();
+    toggle();
+  }, { signal: listeners.signal });
+  return () => {
+    listeners.abort();
+    view.dispose();
+    delete player.dataset.empty;
+  };
+}
 
 function formatTime(seconds: number): string {
   const total = Math.floor(seconds + 0.001);
@@ -49,7 +123,6 @@ function mount(passage: Passage, id: string): () => void {
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const listeners = new AbortController();
   const { signal } = listeners;
-  const initialView = canvas.dataset.view === "full" ? "full" : "fit";
   const usedFrets = passage.notes.map(note => note.fret);
   const view = new FretboardView(canvas, {
     strings: passage.tuning,
@@ -65,9 +138,8 @@ function mount(passage: Passage, id: string): () => void {
   const instrument = passage.performer ? `${passage.performer} on ${passage.instrument.toLowerCase()}` : passage.instrument;
   updateText("piece-detail", `${instrument} · ${passage.bpm} BPM`);
   updateText("piece-range", [passage.section, passage.recordingRange].filter(Boolean).join(" · "));
-  const tuning = required("tuning-readout");
-  tuning.title = [...passage.tuning].reverse().map(string => string.name).join(" · ");
-  tuning.textContent = tuning.title;
+  showInstrument(passage.instrument);
+  showTuning(passage.tuning);
   updateText("duration", formatTime(passage.duration));
   canvas.setAttribute("aria-label", `${passage.tuning.length}-string ${passage.instrument.toLowerCase()} fretboard`);
   noteReadout.textContent = "—";
@@ -217,12 +289,13 @@ function mount(passage: Passage, id: string): () => void {
   function toggleMetronome(): void {
     metronomeOn = !metronomeOn;
     player.setMetronome(metronomeOn);
-    metronomeButton.setAttribute("aria-pressed", String(metronomeOn));
+    showMetronome(metronomeButton);
     status.textContent = metronomeOn ? "Metronome on." : "Metronome off.";
     refresh();
   }
 
   function setView(mode: FretboardMode): void {
+    viewMode = mode;
     view.setMode(mode);
     canvas.dataset.view = mode;
     fitButton.setAttribute("aria-pressed", String(mode === "fit"));
@@ -284,8 +357,8 @@ function mount(passage: Passage, id: string): () => void {
   fitButton.disabled = false;
   fullButton.disabled = false;
   metronomeButton.disabled = false;
-  metronomeButton.setAttribute("aria-pressed", String(metronomeOn));
-  setView(initialView);
+  showMetronome(metronomeButton);
+  setView(viewMode);
   updateTransport();
   refresh();
   return () => {
@@ -296,7 +369,7 @@ function mount(passage: Passage, id: string): () => void {
   };
 }
 
-let unmountPlayer: (() => void) | undefined;
+let unmountPlayer: (() => void) | undefined = mountEmpty();
 const library = mountLibrary((json, id) => {
   const passage = readPassageJson(json);
   const previousPlayer = unmountPlayer;

@@ -95,6 +95,13 @@ h1, h2, p, dl, dd { margin: 0; }
   overflow-wrap: break-word;
 }
 
+/* A blank field keeps the height of one line, so opening an animation fills it in without moving the page. */
+.piece-header :is(h1, p):empty::before { content: "\200b"; }
+
+/* With no animation open, the timeline and readouts keep their space but show nothing. */
+.player[data-empty] :is(.track-timeline, .playback-readouts) { visibility: hidden; }
+.player[data-empty] .section-markers[hidden] { display: block !important; }
+
 #piece-credit {
   color: var(--muted);
   font-size: clamp(13px, 1.15vw, 15px);

@@ -28,7 +28,7 @@ declare global {
 const refreshIntervalMs = 1500;
 const standardInstruments = ["Bass", "Guitar"];
 
-/** Only opening times outlast a session. The view itself starts fresh each time. */
+/** Only opening times outlast a session, for "Recently opened". The view itself starts fresh each time. */
 const openedKey = "fretboard-animator.opened";
 
 /** When each animation was last opened, by `animationKey`, kept on this computer for "Recently opened". */
@@ -79,13 +79,12 @@ export function mountLibrary(openAnimation: (json: string, id: string) => void):
   const list = document.getElementById("animation-list");
   const count = document.getElementById("library-count");
   const status = document.getElementById("library-status");
-  const pieceTitle = document.getElementById("piece-title");
   const tools = document.getElementById("library-tools");
   const search = document.getElementById("library-search");
   const instruments = document.getElementById("library-instruments");
   const groupingSelect = document.getElementById("library-grouping");
   const sortSelect = document.getElementById("library-sort");
-  if (!list || !count || !status || !pieceTitle || !tools || !(search instanceof HTMLInputElement) || !instruments ||
+  if (!list || !count || !status || !tools || !(search instanceof HTMLInputElement) || !instruments ||
     !(groupingSelect instanceof HTMLSelectElement) || !(sortSelect instanceof HTMLSelectElement)) {
     throw new Error("Missing library interface controls.");
   }
@@ -93,7 +92,6 @@ export function mountLibrary(openAnimation: (json: string, id: string) => void):
   const api = window.animationLibrary;
   if (!api) {
     status.textContent = "The animation library is unavailable.";
-    pieceTitle.textContent = "No animation selected";
     return undefined;
   }
 
@@ -111,7 +109,6 @@ export function mountLibrary(openAnimation: (json: string, id: string) => void):
   let selectedId: string | undefined;
   let pendingId: string | undefined;
   let selectionRequest = 0;
-  let openedAutomatically = false;
   let refreshTimer = 0;
   let refreshing = false;
   let loaded = false;
@@ -156,7 +153,6 @@ export function mountLibrary(openAnimation: (json: string, id: string) => void):
       if (request !== selectionRequest) return;
       console.error("Could not open a saved animation.", error);
       selectionMessage = "Could not open this animation.";
-      if (!selectedId) pieceTitle.textContent = "No animation selected";
     } finally {
       if (request === selectionRequest) {
         pendingId = undefined;
@@ -321,21 +317,12 @@ export function mountLibrary(openAnimation: (json: string, id: string) => void):
       const changed = !loaded || ids.length !== latest.length || latest.some(({ id }, index) => id !== ids[index]);
       ids = latest.map(({ id }) => id);
       loaded = true;
+      // Nothing opens by itself: the player starts with an empty fretboard and picks an animation.
       if (changed) render();
-      if (!openedAutomatically && latest.length > 0) {
-        openedAutomatically = true;
-        // Reopen what was open last time, or else the newest animation.
-        const opened = (animation: AnimationSummary): number => settings.openedAt[animationKey(animation)] ?? -Infinity;
-        const last = latest.reduce((best, animation) => opened(animation) > opened(best) ? animation : best, latest[0]);
-        void select(last.id);
-      } else if (!selectedId && !pendingId) {
-        pieceTitle.textContent = "No animation selected";
-      }
     } catch (error) {
       const message = "The library could not be loaded. Retrying…";
       if (libraryMessage !== message) console.error("Could not list saved animations.", error);
       libraryMessage = message;
-      if (!selectedId && !pendingId) pieceTitle.textContent = "No animation selected";
     } finally {
       publishStatus();
       refreshing = false;
