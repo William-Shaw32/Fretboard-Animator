@@ -35,6 +35,8 @@ function mount(passage: Passage): () => void {
   const playLabel = required("play-label");
   const elapsed = required("elapsed");
   const barReadout = required("bar-readout");
+  const sectionReadout = required("section-readout");
+  const sectionReadoutGroup = required("section-readout-group");
   const noteReadout = required("note-readout");
   const status = required("transport-status");
   const fitButton = required<HTMLButtonElement>("fit-button");
@@ -86,6 +88,8 @@ function mount(passage: Passage): () => void {
   let shownAttack = 0;
   let shownBeat = -1;
   let shownDownbeat = false;
+  let shownSection = -2;
+  const sectionButtons: HTMLButtonElement[] = [];
 
   function updateTransport(): void {
     playButton.disabled = starting;
@@ -115,6 +119,15 @@ function mount(passage: Passage): () => void {
     if (shownBar !== bar) {
       shownBar = bar;
       barReadout.textContent = `${String(bar).padStart(2, "0")} / ${String(passage.bars.length).padStart(2, "0")}`;
+    }
+    // The current section is the last one that has started. Before the first marker there is none.
+    let section = -1;
+    while (section + 1 < passage.sections.length && passage.sections[section + 1].startSeconds <= position + 1e-9) section++;
+    if (shownSection !== section) {
+      sectionButtons[shownSection]?.removeAttribute("aria-current");
+      sectionButtons[section]?.setAttribute("aria-current", "true");
+      sectionReadout.textContent = passage.sections[section]?.label ?? "—";
+      shownSection = section;
     }
     const note = noteAt(passage, position);
     const attack = note && player.playing && !reduceMotion.matches
@@ -284,9 +297,11 @@ function mount(passage: Passage): () => void {
       status.textContent = `${section.label}, ${formatTime(section.startSeconds)}.`;
     }, { signal });
     markerButtons.append(button);
+    sectionButtons.push(button);
   }
   sectionMarkers.replaceChildren(markerButtons);
   sectionMarkers.hidden = passage.sections.length === 0;
+  sectionReadoutGroup.hidden = passage.sections.length === 0;
 
   progress.disabled = false;
   fitButton.disabled = false;

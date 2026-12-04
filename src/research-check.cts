@@ -74,7 +74,8 @@ export function checkEvidence(passage: Passage, evidenceText: string): string[] 
     return Math.round(ticks);
   };
 
-  const evidence: EvidenceRow[] = eventLines
+  const sectionLines = eventLines.filter(({ cols }) => cols[0] === "@section");
+  const evidence: EvidenceRow[] = eventLines.filter(({ cols }) => cols[0] !== "@section")
     .map(({ line, cols: [bar, offset, length, string, fret, pitch] }) => {
       const where = `evidence line ${line}`;
       return { where, bar: Number(bar), onset: toTicks(offset, where), length: toTicks(length, where),
@@ -104,7 +105,39 @@ export function checkEvidence(passage: Passage, evidenceText: string): string[] 
   });
   const strays = evidence.filter((row) => !(row.bar >= 1 && row.bar <= passage.bars.length));
   if (strays.length) problems.push(`evidence rows for bars the JSON doesn't have: ${strays.map((row) => row.where).join(", ")}`);
+
+  // Section rows: `@section bar offset label`, in the same beat units as event rows. They must match the
+  // JSON's markers one for one, in order, because the markers are stored as ticks that are easy to miscount.
+  const ticksPerBar = passage.beatsPerBar * tpb;
+  const sections = sectionLines.map(({ line, cols: [, bar, offset, ...label] }) => {
+    const where = `evidence line ${line}`;
+    const barNumber = Number(bar);
+    const onset = toTicks(offset, where);
+    if (!(Number.isInteger(barNumber) && barNumber >= 1 && barNumber <= passage.bars.length) || !label.length) {
+      problems.push(`${where}: @section needs a bar from 1 to ${passage.bars.length}, an offset in beats, and a label, for example @section 36 1/2 Guitar Solo`);
+    } else if (!(onset >= 0 && onset < ticksPerBar)) {
+      problems.push(`${where}: a section offset must be inside its bar, from 0 up to ${passage.beatsPerBar} beats`);
+    }
+    return { where, label: label.join(" "), tick: (barNumber - 1) * ticksPerBar + onset };
+  });
+  if (passage.sections.length && !sections.length) {
+    problems.push(`the JSON has ${passage.sections.length} section markers, but the evidence has no @section rows`);
+  }
+  const normalize = (label: string): string => label.trim().split(/\s+/).join(" ");
+  for (let i = 0; sections.length && i < Math.max(sections.length, passage.sections.length); i++) {
+    const want = sections[i];
+    const got = passage.sections[i];
+    const gotText = got ? `"${got.label}" at ${describeTick(got.startTick, ticksPerBar, tpb)}` : "nothing";
+    if (!want) problems.push(`JSON section ${i + 1}: ${gotText} has no @section row in the evidence`);
+    else if (!got || normalize(got.label) !== want.label || got.startTick !== want.tick) {
+      problems.push(`${want.where}: expected section "${want.label}" at ${describeTick(want.tick, ticksPerBar, tpb)}, JSON has ${gotText}`);
+    }
+  }
   return problems;
+}
+
+function describeTick(tick: number, ticksPerBar: number, ticksPerBeat: number): string {
+  return `bar ${Math.floor(tick / ticksPerBar) + 1} beat ${1 + (tick % ticksPerBar) / ticksPerBeat} (tick ${tick})`;
 }
 
 async function main(): Promise<void> {
@@ -124,7 +157,12 @@ async function main(): Promise<void> {
     return { bar: index + 1, beat: 1 + tick / tpb, tick, length, string: `${string} (${spell(open)})`,
       fret, pitch: spell(open + fret), start: +start.toFixed(3), end: +end.toFixed(3) };
   })));
-  console.log(problems.length ? `MISMATCHES:\n${problems.join("\n")}` : "PASS: tempo, beats per bar, and attacks match the evidence.");
+  if (passage.sections.length) {
+    const ticksPerBar = passage.beatsPerBar * tpb;
+    console.table(passage.sections.map(({ label, startTick, startSeconds }) => ({ section: label,
+      bar: Math.floor(startTick / ticksPerBar) + 1, beat: 1 + (startTick % ticksPerBar) / tpb, tick: startTick, start: +startSeconds.toFixed(3) })));
+  }
+  console.log(problems.length ? `MISMATCHES:\n${problems.join("\n")}` : "PASS: tempo, beats per bar, attacks, and sections match the evidence.");
   process.exitCode = problems.length ? 1 : 0;
 }
 

@@ -111,6 +111,33 @@ test("off-grid values and stray bars are reported", () => {
     .includes("evidence rows for bars the JSON doesn't have: evidence line 16"));
 });
 
+// The same bars with two section markers: one on the first downbeat, one an eighth into bar 2 (tick 16 + 2).
+const sectionedScore = JSON.stringify({ ...JSON.parse(score), schemaVersion: 2,
+  sections: [{ label: "Bass Entry", startTick: 0 }, { label: "Fill  Answer", startTick: 18 }] });
+const sectioned = readPassageJson(sectionedScore);
+const sectionEvidence = `${evidence}@section 1 0 Bass Entry\n@section 2 1/2 Fill Answer\n`;
+
+test("section rows match the JSON markers", () => {
+  assert.deepEqual(checkEvidence(sectioned, sectionEvidence), []);
+  // Sections may sit anywhere after the header, and a v1 score with no sections needs no rows.
+  assert.deepEqual(checkEvidence(sectioned, evidence.replace("1 0 ", "@section 1 0 Bass Entry\n@section 2 1/2 Fill Answer\n1 0 ")), []);
+  assert.deepEqual(checkEvidence(passage, evidence), []);
+});
+
+test("misplaced, mislabelled, missing, and extra sections are reported", () => {
+  assert.deepEqual(checkEvidence(sectioned, sectionEvidence.replace("@section 2 1/2", "@section 2 1")),
+    ['evidence line 17: expected section "Fill Answer" at bar 2 beat 2 (tick 20), JSON has "Fill  Answer" at bar 2 beat 1.5 (tick 18)']);
+  assert.ok(checkEvidence(sectioned, sectionEvidence.replace("Fill Answer", "Fill"))
+    .some((p) => p.includes('expected section "Fill" at bar 2 beat 1.5')));
+  assert.deepEqual(checkEvidence(sectioned, evidence), ["the JSON has 2 section markers, but the evidence has no @section rows"]);
+  assert.ok(checkEvidence(sectioned, sectionEvidence.replace("@section 2 1/2 Fill Answer\n", ""))
+    .includes('JSON section 2: "Fill  Answer" at bar 2 beat 1.5 (tick 18) has no @section row in the evidence'));
+  assert.ok(checkEvidence(passage, sectionEvidence).some((p) => p.includes("JSON has nothing")));
+  assert.ok(checkEvidence(sectioned, sectionEvidence.replace("@section 2 1/2", "@section 3 0")).some((p) => p.includes("@section needs a bar")));
+  assert.ok(checkEvidence(sectioned, sectionEvidence.replace("@section 2 1/2", "@section 2 4")).some((p) => p.includes("inside its bar")));
+  assert.ok(checkEvidence(sectioned, sectionEvidence.replace("@section 2 1/2 Fill Answer", "@section 2 1/2")).some((p) => p.includes("@section needs")));
+});
+
 test("the command prints the timeline and sets its exit code", () => {
   const dir = mkdtempSync(join(tmpdir(), "research-check-"));
   try {

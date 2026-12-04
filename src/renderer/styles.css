@@ -329,6 +329,16 @@ h1, h2, p, dl, dd { margin: 0; }
   background: #4a4a4a;
 }
 
+/* The section under the playhead, styled like the Play button. */
+.section-marker[aria-current] {
+  background: #e8e8e8;
+  color: #0d0d0d;
+  font-weight: 600;
+}
+
+.section-marker[aria-current]:hover { background: #fff; }
+.section-marker[aria-current]::before { background: #f5f5f5; }
+
 .section-marker:focus-visible {
   z-index: 1;
   outline-offset: -2px;
@@ -473,6 +483,15 @@ h1, h2, p, dl, dd { margin: 0; }
 }
 
 #bar-readout { white-space: nowrap; }
+
+.section-readout[hidden] { display: none; }
+
+#section-readout {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .library {
   min-width: 0;
