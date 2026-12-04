@@ -26,6 +26,8 @@ Use the library commands for every database operation: `library:save`, `library:
 
 Always use the save command for additions and edits. It validates the score before writing and keeps the original JSON text. Whitespace and object key order alone leave the ID unchanged. Changes to the decoded score, including metadata, create a separate entry. Tell the user the title and section that were saved, or that the entry was already present.
 
+The user can rename an animation's [section markers](json-specification-v2.md) in the app. A rename rewrites only that label in the stored text and replaces the entry in place, so the entry's ID changes. List the library again rather than reusing an ID from before a rename.
+
 ## Find and read a saved animation
 
 Run `npm.cmd run --silent library:list`. It returns a JSON array, newest first, with the ID, title, artist, instrument, section, and optional performer and recording range. Match enough metadata to distinguish the requested recording or section. If multiple entries still match, ask which one the user means before removing or replacing any of them.

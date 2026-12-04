@@ -1,4 +1,9 @@
-export function decodeScoreJson(source: string): unknown {
+/**
+ * Decodes score JSON text after checking duplicate keys and numeric spelling. When `spans` is given, it also
+ * records where each value's text starts and ends, keyed by path such as `Animation["sections"][0]["label"]`,
+ * so an edit can replace one value and keep the rest of the original text.
+ */
+export function decodeScoreJson(source: string, spans?: Map<string, [number, number]>): unknown {
   // Capture one JSON token at a time, retaining the original numeric spelling.
   const tokenPattern = /[\t\n\r ]*("(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null|[{}\[\],:])/y;
   const integerPattern = /^\d+$/;
@@ -84,6 +89,7 @@ export function decodeScoreJson(source: string): unknown {
     } else if (!token.startsWith('"') && token !== "true" && token !== "false" && token !== "null") {
       invalidJson("Expected a value.");
     }
+    spans?.set(path, [tokenStart, offset]);
     advance();
   }
 

@@ -18,6 +18,9 @@ function updateText(id: string, value: string): void {
 // fretCount, which only bounds the frets a score may use. A future setting can let the player change it.
 const playerFretCount = 20;
 
+// Matches the library's limit (maxSectionLabelLength in library.cts), so the field stops where a save would fail.
+const maxSectionLabelLength = 80;
+
 // The metronome setting outlives each mounted animation, so it stays on when another one opens.
 let metronomeOn = false;
 
@@ -26,7 +29,8 @@ function formatTime(seconds: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
-function mount(passage: Passage): () => void {
+function mount(passage: Passage, id: string): () => void {
+  let animationId = id;
   const canvas = required<HTMLCanvasElement>("fretboard");
   const playButton = required<HTMLButtonElement>("play-button");
   const replayButton = required<HTMLButtonElement>("replay-button");
@@ -183,6 +187,84 @@ function mount(passage: Passage): () => void {
     refresh();
   }
 
+  function showSectionLabel(index: number): void {
+    const { label } = passage.sections[index];
+    const button = sectionButtons[index];
+    button.title = `${label}\nDouble-click to rename`;
+    button.setAttribute("aria-label", `Jump to ${label}`);
+    button.setAttribute("aria-keyshortcuts", "F2");
+    button.querySelector(".section-marker-label")!.textContent = label;
+    if (shownSection === index) sectionReadout.textContent = label;
+  }
+
+  // Renaming edits the label in place: Enter or clicking away saves it to the library, and Escape cancels.
+  let renaming = false;
+  function startRename(index: number): void {
+    if (renaming || !library) return;
+    renaming = true;
+    const section = passage.sections[index];
+    const button = sectionButtons[index];
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "section-rename";
+    input.value = section.label;
+    input.maxLength = maxSectionLabelLength;
+    input.spellcheck = false;
+    input.setAttribute("aria-label", `Rename ${section.label}`);
+    // Give a short section room to type, and keep the field inside the strip.
+    const room = sectionMarkers.clientWidth;
+    const width = Math.min(room, Math.max(button.offsetWidth, 160));
+    input.style.width = `${width}px`;
+    input.style.left = `${Math.min(button.offsetLeft, room - width)}px`;
+    button.classList.add("renaming");
+    sectionMarkers.append(input);
+    input.focus();
+    input.select();
+
+    let finished = false;
+    const finish = (save: boolean, refocus: boolean): void => {
+      if (finished) return;
+      finished = true;
+      const name = input.value.trim();
+      input.remove();
+      button.classList.remove("renaming");
+      if (refocus) button.focus({ preventScroll: true });
+      if (save && name && name !== section.label) void saveSectionName(index, name);
+      else renaming = false;
+    };
+    input.addEventListener("keydown", event => {
+      event.stopPropagation();
+      if (event.key === "Enter") finish(true, true);
+      else if (event.key === "Escape") finish(false, true);
+      else return;
+      event.preventDefault();
+    }, { signal });
+    input.addEventListener("blur", () => finish(true, false), { signal });
+  }
+
+  async function saveSectionName(index: number, name: string): Promise<void> {
+    const section = passage.sections[index];
+    const previous = section.label;
+    // Show the new name at once, and put the old one back if the library can't save it.
+    section.label = name;
+    showSectionLabel(index);
+    try {
+      animationId = await library!.renameSection(animationId, index, name);
+      if (signal.aborted) return;
+      status.classList.add("sr-only");
+      status.textContent = `Renamed ${previous} to ${name}.`;
+    } catch (error) {
+      console.error("Could not rename the section.", error);
+      if (signal.aborted) return;
+      section.label = previous;
+      showSectionLabel(index);
+      status.classList.remove("sr-only");
+      status.textContent = `Couldn't rename ${previous}. The library wasn't changed.`;
+    } finally {
+      renaming = false;
+    }
+  }
+
   async function play(): Promise<void> {
     if (starting) return;
     starting = true;
@@ -283,21 +365,24 @@ function mount(passage: Passage): () => void {
     button.type = "button";
     button.style.left = `${100 * (section.startTick / totalTicks)}%`;
     button.style.right = `${100 * ((totalTicks - endTick) / totalTicks)}%`;
-    button.title = section.label;
-
     const label = document.createElement("span");
     label.className = "section-marker-label";
-    label.textContent = section.label;
     button.append(label);
-    button.setAttribute("aria-label", `Jump to ${section.label}`);
 
     button.addEventListener("click", () => {
       seek(section.startSeconds);
       status.classList.add("sr-only");
       status.textContent = `${section.label}, ${formatTime(section.startSeconds)}.`;
     }, { signal });
+    button.addEventListener("dblclick", () => startRename(index), { signal });
+    button.addEventListener("keydown", event => {
+      if (event.key !== "F2") return;
+      event.preventDefault();
+      startRename(index);
+    }, { signal });
     markerButtons.append(button);
     sectionButtons.push(button);
+    showSectionLabel(index);
   }
   sectionMarkers.replaceChildren(markerButtons);
   sectionMarkers.hidden = passage.sections.length === 0;
@@ -320,9 +405,9 @@ function mount(passage: Passage): () => void {
 }
 
 let unmountPlayer: (() => void) | undefined;
-mountLibrary(json => {
+const library = mountLibrary((json, id) => {
   const passage = readPassageJson(json);
   const previousPlayer = unmountPlayer;
-  unmountPlayer = mount(passage);
+  unmountPlayer = mount(passage, id);
   previousPlayer?.();
 });

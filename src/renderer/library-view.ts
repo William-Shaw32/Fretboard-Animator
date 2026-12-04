@@ -10,6 +10,12 @@ interface AnimationSummary {
 interface AnimationLibrary {
   list(): Promise<AnimationSummary[]>;
   read(id: string): Promise<string | null>;
+  renameSection(id: string, index: number, label: string): Promise<AnimationSummary>;
+}
+
+export interface LibraryControls {
+  /** Saves a section's new name and returns the animation's new ID. The open animation stays open. */
+  renameSection(id: string, index: number, label: string): Promise<string>;
 }
 
 declare global {
@@ -40,7 +46,7 @@ function createButton(animation: AnimationSummary): HTMLButtonElement {
   return button;
 }
 
-export function mountLibrary(openAnimation: (json: string) => void): void {
+export function mountLibrary(openAnimation: (json: string, id: string) => void): LibraryControls | undefined {
   const list = document.getElementById("animation-list");
   const count = document.getElementById("library-count");
   const status = document.getElementById("library-status");
@@ -51,7 +57,7 @@ export function mountLibrary(openAnimation: (json: string) => void): void {
   if (!api) {
     status.textContent = "The animation library is unavailable.";
     pieceTitle.textContent = "No animation selected";
-    return;
+    return undefined;
   }
 
   let buttons = new Map<string, HTMLButtonElement>();
@@ -88,7 +94,7 @@ export function mountLibrary(openAnimation: (json: string) => void): void {
       const json = await api.read(id);
       if (request !== selectionRequest) return;
       if (json === null) throw new Error("The saved animation was not found.");
-      openAnimation(json);
+      openAnimation(json, id);
       if (selectedId) buttons.get(selectedId)?.removeAttribute("aria-current");
       selectedId = id;
       buttons.get(id)?.setAttribute("aria-current", "true");
@@ -162,4 +168,18 @@ export function mountLibrary(openAnimation: (json: string) => void): void {
 
   window.addEventListener("focus", () => void refresh());
   void refresh();
+
+  return {
+    renameSection: async (id, index, label) => {
+      const { id: newId } = await api.renameSection(id, index, label);
+      // The renamed score has a new ID. Keep it selected without reopening it, then show the new list.
+      if (selectedId === id) {
+        selectedId = newId;
+        // A refresh may already have drawn the new list while the rename was saving.
+        buttons.get(newId)?.setAttribute("aria-current", "true");
+      }
+      void refresh();
+      return newId;
+    },
+  };
 }

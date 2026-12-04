@@ -31,8 +31,15 @@ interface SaveResult {
 export interface AnimationLibrary {
   list(): AnimationSummary[];
   read(id: string): string | null;
+  /**
+   * Renames one section marker of a saved animation. The renamed score replaces the entry in place, keeping its
+   * place in the list, under the ID of its new content. Returns the entry's new summary.
+   */
+  renameSection(id: string, index: number, label: string): AnimationSummary;
   close(): void;
 }
+
+export const maxSectionLabelLength = 80;
 
 type ParseAnimation = (text: string) => Passage;
 
@@ -53,13 +60,46 @@ export function decodeAnimationBytes(bytes: Uint8Array): string {
 
 export async function openLibrary(): Promise<AnimationLibrary> {
   const { readPassageJson } = await import("./renderer/score.js");
+  const { decodeScoreJson } = await import("./renderer/score-json.js");
   const database = await connectLibrary(readPassageJson);
+  const read = (id: string): string | null => {
+    const row = database.prepare("SELECT score_json FROM animations WHERE id = ?").get(id);
+    return (row?.score_json as string | undefined) ?? null;
+  };
   return {
     list: () => database.prepare("SELECT summary FROM animations ORDER BY sequence DESC").all()
       .map((row) => JSON.parse(row.summary as string) as AnimationSummary),
-    read: (id) => {
-      const row = database.prepare("SELECT score_json FROM animations WHERE id = ?").get(id);
-      return (row?.score_json as string | undefined) ?? null;
+    read,
+    renameSection: (id, index, label) => {
+      const name = label.trim();
+      if (!name) throw new Error("A section name can't be blank.");
+      if (name.length > maxSectionLabelLength) throw new Error(`A section name can be at most ${maxSectionLabelLength} characters.`);
+      database.exec("BEGIN IMMEDIATE");
+      try {
+        const text = read(id);
+        if (text === null) throw new Error("The animation was not found.");
+        const spans = new Map<string, [number, number]>();
+        decodeScoreJson(text, spans);
+        const span = spans.get(`Animation["sections"][${index}]["label"]`);
+        if (!span) throw new Error(`The animation has no section ${index + 1}.`);
+        // Replace only the label's text, so the rest of the stored score keeps its original spelling.
+        const renamed = prepareAnimation(text.slice(0, span[0]) + JSON.stringify(name) + text.slice(span[1]), readPassageJson);
+        const { id: newId } = renamed.summary;
+        if (newId !== id) {
+          if (database.prepare("SELECT 1 FROM animations WHERE id = ?").get(newId)) {
+            // The renamed score is already in the library, so the old entry is now a duplicate.
+            database.prepare("DELETE FROM animations WHERE id = ?").run(id);
+          } else {
+            database.prepare("UPDATE animations SET id = ?, score_json = ?, summary = ? WHERE id = ?")
+              .run(newId, renamed.text, JSON.stringify(renamed.summary), id);
+          }
+        }
+        database.exec("COMMIT");
+        return renamed.summary;
+      } catch (error) {
+        if (database.isTransaction) database.exec("ROLLBACK");
+        throw error;
+      }
     },
     close: () => database.close(),
   };

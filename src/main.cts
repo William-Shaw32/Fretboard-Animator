@@ -60,6 +60,14 @@ ipcMain.handle("animation-library:read", async (event, id: unknown) => {
   return (await getLibrary()).read(id);
 });
 
+ipcMain.handle("animation-library:rename-section", async (event, id: unknown, index: unknown, label: unknown) => {
+  checkLibraryCaller(event);
+  if (!isAnimationId(id)) throw new Error("Invalid animation ID.");
+  if (!Number.isSafeInteger(index) || (index as number) < 0) throw new Error("Invalid section index.");
+  if (typeof label !== "string") throw new Error("A section name must be text.");
+  return (await getLibrary()).renameSection(id, index as number, label);
+});
+
 async function openWindow(): Promise<void> {
   const window = new BrowserWindow({
     title: "Fretboard Animator",
