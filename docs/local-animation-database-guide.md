@@ -40,7 +40,7 @@ Without `--out`, the command prints the stored JSON text unchanged. A missing ID
 
 ## Combine or replace animations
 
-For consecutive sections, read the saved scores and confirm their order. Check that the format version, recording, instrument, tuning and physical string order, fret count, tempo, and timing grid agree before concatenating their `bars` arrays. If a difference affects interpretation, resolve it from the source or by best judgment, and report the decision. Version 1 uses one tempo and meter for the combined animation.
+For consecutive sections, read the saved scores and confirm their order. Check that the format version, recording, instrument, tuning and physical string order, fret count, tempo, and timing grid agree before concatenating their `bars` arrays. If a difference affects interpretation, resolve it from the source or by best judgment, and report the decision. Both versions use one tempo and meter for the combined animation. For [v2 section markers](json-specification-v2.md), add the tick count of the preceding scores to each marker's `startTick` and retain the resulting playback order.
 
 Give the combined entry a section label and approximate recording range that describe the whole excerpt. Verify the joined measure and note counts, and that the second section begins at the first section's end without introducing extra time. Save and verify the combined entry first. Keep the originals unless the user asks to remove them.
 

@@ -2,6 +2,8 @@
 
 Version 1
 
+See [version 2](json-specification-v2.md) for section markers. This page defines the v1 format and the rules shared by both versions.
+
 This is the interchange format for one playable passage. Use it for hand-authored files and files produced by Claude, Codex, or a score converter. **The file supplies the instrument, tuning, and note events. Fretboard Animator derives pitch and playback time from those events.**
 
 When changing the format, follow the [JSON Specification Update Guide](json-specification-update-guide.md).

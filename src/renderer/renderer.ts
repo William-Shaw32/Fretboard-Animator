@@ -31,6 +31,7 @@ function mount(passage: Passage): () => void {
   const playButton = required<HTMLButtonElement>("play-button");
   const replayButton = required<HTMLButtonElement>("replay-button");
   const progress = required<HTMLInputElement>("progress");
+  const sectionMarkers = required("section-markers");
   const playLabel = required("play-label");
   const elapsed = required("elapsed");
   const barReadout = required("bar-readout");
@@ -163,6 +164,12 @@ function mount(passage: Passage): () => void {
     }
   }
 
+  function seek(position: number): void {
+    player.seek(position);
+    updateTransport();
+    refresh();
+  }
+
   async function play(): Promise<void> {
     if (starting) return;
     starting = true;
@@ -243,9 +250,7 @@ function mount(passage: Passage): () => void {
     refresh();
   }, { signal });
   progress.addEventListener("input", () => {
-    player.seek(progress.valueAsNumber / Number(progress.max) * passage.duration);
-    updateTransport();
-    refresh();
+    seek(progress.valueAsNumber / Number(progress.max) * passage.duration);
   }, { signal });
   function finishScrub(event: PointerEvent): void {
     if (!scrub || scrub.pointerId !== event.pointerId) return;
@@ -255,6 +260,33 @@ function mount(passage: Passage): () => void {
   }
   window.addEventListener("pointerup", finishScrub, { signal });
   window.addEventListener("pointercancel", finishScrub, { signal });
+
+  const markerButtons = document.createDocumentFragment();
+  const totalTicks = passage.bars.length * passage.beatsPerBar * passage.ticksPerBeat;
+  for (const [index, section] of passage.sections.entries()) {
+    const endTick = passage.sections[index + 1]?.startTick ?? totalTicks;
+    const button = document.createElement("button");
+    button.className = "section-marker";
+    button.type = "button";
+    button.style.left = `${100 * (section.startTick / totalTicks)}%`;
+    button.style.right = `${100 * ((totalTicks - endTick) / totalTicks)}%`;
+    button.title = section.label;
+
+    const label = document.createElement("span");
+    label.className = "section-marker-label";
+    label.textContent = section.label;
+    button.append(label);
+    button.setAttribute("aria-label", `Jump to ${section.label}`);
+
+    button.addEventListener("click", () => {
+      seek(section.startSeconds);
+      status.classList.add("sr-only");
+      status.textContent = `${section.label}, ${formatTime(section.startSeconds)}.`;
+    }, { signal });
+    markerButtons.append(button);
+  }
+  sectionMarkers.replaceChildren(markerButtons);
+  sectionMarkers.hidden = passage.sections.length === 0;
 
   progress.disabled = false;
   fitButton.disabled = false;

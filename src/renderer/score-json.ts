@@ -64,8 +64,8 @@ export function decodeScoreJson(source: string): unknown {
   }
 
   function readValue(path: string, depth: number, decimal = false): void {
-    // The deepest v1 values are the numbers in bars[measure][note][slot].
-    if (depth > 4) invalidJson("A v1 animation cannot contain this much nesting.");
+    // The deepest score values are the numbers in bars[measure][note][slot].
+    if (depth > 4) invalidJson("An animation cannot contain this much nesting.");
     if (token === "{") {
       readObject(path, depth);
       return;

@@ -33,10 +33,17 @@ export interface TimedNote {
   downbeat: boolean;
 }
 
+interface SectionMarker {
+  label: string;
+  startTick: number;
+  startSeconds: number;
+}
+
 export interface Passage extends Score {
   barDuration: number;
   duration: number;
   notes: TimedNote[];
+  sections: SectionMarker[];
 }
 
 const pitchNames = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
@@ -44,7 +51,9 @@ const passageKeys = new Set([
   "schemaVersion", "title", "artist", "performer", "instrument", "section", "recordingRange",
   "fretCount", "tuning", "bpm", "beatsPerBar", "ticksPerBeat", "bars",
 ]);
+const passageV2Keys = new Set([...passageKeys, "sections"]);
 const tuningKeys = new Set(["name", "midi"]);
+const sectionKeys = new Set(["label", "startTick"]);
 
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -54,10 +63,10 @@ function integer(value: unknown, min: number, max = Number.MAX_SAFE_INTEGER): va
   return typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max;
 }
 
-function displayString(input: Record<string, unknown>, key: string): string {
+function displayString(input: Record<string, unknown>, key: string, field = key): string {
   const value = input[key];
   if (!Object.hasOwn(input, key) || typeof value !== "string" || !value.trim()) {
-    throw new Error(`${key} must be a nonblank string.`);
+    throw new Error(`${field} must be a nonblank string.`);
   }
   return value;
 }
@@ -68,15 +77,37 @@ function checkKeys(input: Record<string, unknown>, allowed: ReadonlySet<string>,
   }
 }
 
+function readSections(input: Record<string, unknown>, totalTicks: number, tickDuration: number): SectionMarker[] {
+  if (!Object.hasOwn(input, "sections")) return [];
+  if (!Array.isArray(input.sections)) throw new Error("sections must be an array of section markers.");
+
+  let previousTick = -1;
+  return input.sections.map((item: unknown, index): SectionMarker => {
+    const field = `sections[${index}]`;
+    if (!object(item)) throw new Error(`${field} must be a section marker object.`);
+    checkKeys(item, sectionKeys, field);
+    const label = displayString(item, "label", `${field}.label`);
+    const { startTick } = item;
+    if (!Object.hasOwn(item, "startTick") || !integer(startTick, 0, totalTicks - 1)) {
+      throw new Error(`${field}.startTick must be an integer from 0 through ${totalTicks - 1}.`);
+    }
+    if (startTick <= previousTick) {
+      throw new Error(`${field}.startTick must be greater than the previous section's start tick.`);
+    }
+    previousTick = startTick;
+    return { label, startTick, startSeconds: startTick * tickDuration };
+  });
+}
+
 export function readPassageJson(source: string): Passage {
   return readPassage(decodeScoreJson(source));
 }
 
 export function readPassage(input: unknown): Passage {
-  if (!object(input) || !Object.hasOwn(input, "schemaVersion") || input.schemaVersion !== 1) {
-    throw new Error("Unsupported animation format. schemaVersion must be 1.");
+  if (!object(input) || !Object.hasOwn(input, "schemaVersion") || (input.schemaVersion !== 1 && input.schemaVersion !== 2)) {
+    throw new Error("Unsupported animation format. schemaVersion must be 1 or 2.");
   }
-  checkKeys(input, passageKeys, "Animation");
+  checkKeys(input, input.schemaVersion === 2 ? passageV2Keys : passageKeys, "Animation");
   const title = displayString(input, "title");
   const artist = displayString(input, "artist");
   const performer = Object.hasOwn(input, "performer") ? displayString(input, "performer") : undefined;
@@ -112,7 +143,8 @@ export function readPassage(input: unknown): Passage {
 
   const ticksPerBar = beatsPerBar * ticksPerBeat;
   if (!Number.isSafeInteger(ticksPerBar)) throw new Error("The tick count per measure exceeds the safe integer range.");
-  if (!Number.isSafeInteger(bars.length * ticksPerBar)) {
+  const totalTicks = bars.length * ticksPerBar;
+  if (!Number.isSafeInteger(totalTicks)) {
     throw new Error("The total tick count exceeds the safe integer range.");
   }
 
@@ -142,6 +174,7 @@ export function readPassage(input: unknown): Passage {
   }
 
   const measures = bars.map(readBar);
+  const sections = readSections(input, totalTicks, tickDuration);
   const notes = measures.flatMap((bar, index) => bar.map(([onset, length, string, fret]) => {
     const midi = tuning[string].midi + fret;
     const startTick = index * ticksPerBar + onset;
@@ -158,7 +191,7 @@ export function readPassage(input: unknown): Passage {
   }));
 
   return { title, artist, performer, instrument, section, recordingRange, fretCount, tuning, bpm,
-    beatsPerBar, ticksPerBeat, bars: measures, barDuration, duration, notes };
+    beatsPerBar, ticksPerBeat, bars: measures, barDuration, duration, notes, sections };
 }
 
 export function noteAt(passage: Passage, position: number): TimedNote | undefined {

@@ -9,12 +9,15 @@ import { noteAt, readPassageJson } from "../dist/renderer/score.js";
 
 const spec = readFileSync(new URL("../docs/json-specification-v1.md", import.meta.url), "utf8");
 const example = spec.match(/```json\r?\n([\s\S]*?)\r?\n```/)[1];
+const v2Spec = readFileSync(new URL("../docs/json-specification-v2.md", import.meta.url), "utf8");
+const v2Example = v2Spec.match(/```json\r?\n([\s\S]*?)\r?\n```/)[1];
 const bundled = readFileSync(new URL("../src/renderer/t-bone-shuffle.json", import.meta.url), "utf8");
 const command = fileURLToPath(new URL("../dist/library-command.cjs", import.meta.url));
 
 test("spec example and bundled animation keep their existing timing and pitches", () => {
   const passage = readPassageJson(example);
   assert.equal(passage.duration, 4);
+  assert.deepEqual(passage.sections, []);
   assert.deepEqual(passage.notes.map(({ pitch, octave }) => `${pitch}${octave}`), ["E1", "F♯1", "B1", "E2"]);
   assert.equal(noteAt(passage, 0.5)?.pitch, "B");
   assert.equal(noteAt(passage, 1), undefined);
@@ -22,6 +25,7 @@ test("spec example and bundled animation keep their existing timing and pitches"
 
   const sample = readPassageJson(bundled);
   assert.equal(sample.notes.length, 51);
+  assert.deepEqual(sample.sections, []);
   assert.equal(sample.bars.length, 12);
   assert.ok(Math.abs(sample.duration - 22.153846153846153) < 1e-12);
   assert.equal(noteAt(sample, 0)?.pitch, "B");
@@ -36,13 +40,64 @@ test("Parser enforces the v1 text, shape, and timing rules", () => {
     [example.replace('[[0, 2, 3, 0]', '[[-0, 2, 3, 0]'), /bars.*integer/],
     [example.replace('"title":', '"extra": true, "title":'), /unknown key "extra"/],
     [example.replace('"name": "G"', '"name": "F"'), /tuning\[0\]\.name/],
-    [example.replace('"schemaVersion": 1', '"schemaVersion": 2'), /schemaVersion/],
+    [example.replace('"schemaVersion": 1', '"schemaVersion": 3'), /schemaVersion/],
+    [example.replace('"schemaVersion": 1,', ""), /schemaVersion/],
     [example.replace('"ticksPerBeat": 3', '"ticksPerBeat": 2000000000000000'), /total tick count/],
     [example.replace('[2, 1, 3, 2]', '[1, 1, 3, 2]'), /Measure 1, note 2.*overlaps/],
     [`\uFEFF${example}`, /Invalid animation JSON/],
   ]) {
     assert.throws(() => readPassageJson(text), reason);
   }
+});
+
+test("v2 example maps sections to note and rest times without changing v1 playback", () => {
+  const { sections, ...passage } = readPassageJson(v2Example);
+  const { sections: v1Sections, ...v1 } = readPassageJson(example);
+  assert.deepEqual(v1Sections, []);
+  assert.deepEqual(passage.bars, v1.bars);
+  assert.deepEqual(passage.tuning, v1.tuning);
+  assert.deepEqual(passage.notes, v1.notes);
+  assert.equal(passage.duration, v1.duration);
+  assert.deepEqual(sections, [
+    { label: "Opening", startTick: 0, startSeconds: 0 },
+    { label: "Phrase", startTick: 3, startSeconds: 0.5 },
+    { label: "Break", startTick: 12, startSeconds: 2 },
+  ]);
+  assert.equal(noteAt(passage, sections[1].startSeconds)?.pitch, "B");
+  assert.equal(noteAt(passage, sections[2].startSeconds), undefined);
+
+  const v2 = JSON.parse(v2Example);
+  const { sections: _, ...unmarked } = v2;
+  assert.deepEqual(readPassageJson(JSON.stringify(unmarked)).sections, []);
+  assert.deepEqual(readPassageJson(JSON.stringify({ ...v2, sections: [] })).sections, []);
+  const lastTick = { label: " Opening ", startTick: 23 };
+  const valid = readPassageJson(JSON.stringify({ ...v2, sections: [lastTick] }));
+  assert.deepEqual(valid.sections, [{ ...lastTick, startSeconds: 23 * (1 / 6) }]);
+});
+
+test("Parser rejects malformed sections and sections declared in v1", () => {
+  const v2 = JSON.parse(v2Example);
+  assert.throws(() => readPassageJson(JSON.stringify({ ...v2, schemaVersion: 1 })), /unknown key "sections"/);
+  const marker = { label: "Verse", startTick: 4 };
+  for (const [sections, reason] of [
+    [null, /sections must be an array/],
+    [[null], /sections\[0\] must be a section marker object/],
+    [[{ startTick: 4 }], /sections\[0\]\.label/],
+    [[{ ...marker, label: " \t" }], /sections\[0\]\.label/],
+    [[{ label: "Verse" }], /sections\[0\]\.startTick/],
+    [[{ ...marker, startTick: "4" }], /sections\[0\]\.startTick/],
+    [[{ ...marker, startTick: 24 }], /sections\[0\]\.startTick/],
+    [[{ ...marker, endTick: 12 }], /unknown key "endTick"/],
+    [[marker, { label: "Refrain", startTick: 3 }], /sections\[1\]\.startTick.*greater/],
+    [[marker, { label: "Refrain", startTick: 4 }], /sections\[1\]\.startTick.*greater/],
+  ]) {
+    assert.throws(() => readPassageJson(JSON.stringify({ ...v2, sections })), reason);
+  }
+  for (const value of ["-0", "0.0", "0e0"]) {
+    assert.throws(() => readPassageJson(v2Example.replace(/"startTick":\s*0/, `"startTick": ${value}`)), /startTick.*unsigned integer/);
+  }
+  const duplicate = v2Example.replace(/"startTick":\s*0/, '"startTick": 0, "start\\u0054ick": 1');
+  assert.throws(() => readPassageJson(duplicate), /startTick.*appears more than once/);
 });
 
 function runCommand(directory, action, input = "") {
@@ -100,12 +155,24 @@ test("local command validates before writing, then persists and deduplicates con
     assert.match(invalidUpdate.stderr, /fretCount/);
     assert.deepEqual(readOutput(await runCommand(directory, "list")), before);
 
-    const revision = readOutput(await runCommand(directory, "save", JSON.stringify({ ...score, section: "Actual second section" })));
+    const v2 = { ...score, schemaVersion: 2, sections: [{ label: "Opening", startTick: 0 }] };
+    const invalidMarker = JSON.stringify({ ...v2, sections: [{ label: "End", startTick: 24 }] });
+    const invalidV2 = await runCommand(directory, "save", invalidMarker);
+    assert.equal(invalidV2.status, 1);
+    assert.match(invalidV2.stderr, /sections\[0\]\.startTick/);
+    assert.deepEqual(readOutput(await runCommand(directory, "list")), before);
+
+    const v2Text = JSON.stringify(v2, null, 2);
+    const revision = readOutput(await runCommand(directory, "save", v2Text));
     assert.equal(revision.status, "saved");
     assert.notEqual(revision.animation.id, results[0].animation.id);
     const after = readOutput(await runCommand(directory, "list"));
     assert.deepEqual(after.slice(1), before);
     assert.deepEqual(after[0], revision.animation);
+    const reopened = await runCommand(directory, ["read", revision.animation.id]);
+    assert.equal(reopened.status, 0, reopened.stderr);
+    assert.equal(reopened.stdout, v2Text);
+    assert.equal(readPassageJson(reopened.stdout).sections[0].startSeconds, 0);
   } finally {
     assert.equal(dirname(scratch), tempRoot);
     rmSync(scratch, { recursive: true, force: true });

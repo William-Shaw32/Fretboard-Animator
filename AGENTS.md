@@ -60,7 +60,7 @@ Song Name, Artist / Band, and Instrument are required. Accept timestamps in minu
 
 ## Passage JSON
 
-Use the [Fretboard Animator JSON Specification](docs/json-specification-v1.md) when generating, reviewing, or interpreting score data. It defines the v1 field grammar, timing, tuning, and examples.
+Use the [Fretboard Animator JSON Specification](docs/json-specification-v1.md) when generating, reviewing, or interpreting score data. It defines the shared field grammar, timing, tuning, and examples. Use [version 2](docs/json-specification-v2.md) for a score with section markers.
 
 Always read the [JSON Specification Update Guide](docs/json-specification-update-guide.md) before editing any Fretboard Animator JSON specification or adding a feature that changes what scores can express or how the app interprets them. Follow the guide, including its compatibility, cross-rule, and example-based verification checks.
 

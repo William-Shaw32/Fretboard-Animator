@@ -65,7 +65,10 @@
           <div class="transport" role="group" aria-label="Playback controls">
             <div class="track-timeline">
               <span class="time time-elapsed"><span class="sr-only">Elapsed time</span> <span id="elapsed">0:00</span></span>
-              <input id="progress" class="timeline-input" type="range" min="0" max="1000" value="0" step="1" aria-label="Playback position" disabled>
+              <div class="timeline-progress">
+                <input id="progress" class="timeline-input" type="range" min="0" max="1000" value="0" step="1" aria-label="Playback position" disabled>
+                <div id="section-markers" class="section-markers" role="group" aria-label="Song sections" hidden></div>
+              </div>
               <span class="time time-duration"><span class="sr-only">Total duration</span> <span id="duration">0:00</span></span>
             </div>
             <div class="transport-bottom">
