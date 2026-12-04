@@ -193,6 +193,46 @@ export async function saveAnimation(text: string): Promise<SaveResult> {
   }
 }
 
+interface ReplaceResult {
+  /** `unchanged` when the revised score decodes to the same content as the old one. */
+  status: "replaced" | "unchanged";
+  previous: AnimationSummary;
+  animation: AnimationSummary;
+}
+
+/**
+ * Saves a revised score, such as a correction or an expansion, in place of a saved animation. The entry keeps its
+ * place in the list, so "Recently added" still reflects when it was first added. The revised score gets the ID of
+ * its new content. Fails, changing nothing, if the old ID is missing or the revised score is already another entry.
+ */
+export async function replaceAnimation(oldId: string, text: string): Promise<ReplaceResult> {
+  if (!isAnimationId(oldId)) throw new Error("replace needs one full animation ID from list.");
+  const { readPassageJson } = await import("./renderer/score.js");
+  const revised = prepareAnimation(text, readPassageJson);
+  const database = await connectLibrary();
+  try {
+    database.exec("BEGIN IMMEDIATE");
+    try {
+      const row = database.prepare("SELECT summary FROM animations WHERE id = ?").get(oldId);
+      if (!row) throw new Error(`Animation ${oldId} was not found. Nothing was replaced.`);
+      const previous = JSON.parse(row.summary as string) as AnimationSummary;
+      const newId = revised.summary.id;
+      if (newId !== oldId && database.prepare("SELECT 1 FROM animations WHERE id = ?").get(newId)) {
+        throw new Error(`The revised score is already saved as ${newId}. Nothing was replaced.`);
+      }
+      database.prepare("UPDATE animations SET id = ?, score_json = ?, summary = ? WHERE id = ?")
+        .run(newId, revised.text, JSON.stringify(revised.summary), oldId);
+      database.exec("COMMIT");
+      return { status: newId === oldId ? "unchanged" : "replaced", previous, animation: revised.summary };
+    } catch (error) {
+      if (database.isTransaction) database.exec("ROLLBACK");
+      throw error;
+    }
+  } finally {
+    database.close();
+  }
+}
+
 function prepareAnimation(text: string, parse: ParseAnimation): PreparedAnimation {
   if (Buffer.byteLength(text, "utf8") > maxAnimationBytes) throw new Error("Animation JSON exceeds 8 MiB.");
   const { title, artist, instrument, section, performer, recordingRange } = parse(text);

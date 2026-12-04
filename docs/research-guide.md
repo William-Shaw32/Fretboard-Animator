@@ -325,14 +325,20 @@ Save with `library:save` as described in the [Local Animation Database Guide](lo
 To replace an entry the user asked you to redo:
 
 1. Find the old entry's ID with `library:list`, and keep a copy with `npm.cmd run --silent library:read -- <old ID> --out .verify\research-song\old-entry.json`.
-2. Save the new score, and check that its ID differs from the old one.
+2. Replace the old entry in place, so it keeps its place in the library's order:
+
+   ```powershell
+   cmd.exe /d /c 'npm.cmd run --silent library:replace -- <old ID> < .verify\research-song\candidate.json'
+   ```
+
+   Check that the status is `replaced` and note the new ID it prints. `unchanged` means the library already held this score.
 3. Read the new entry back with `library:read -- <new ID> --out .verify\research-song\stored.json`. Compare it with your file, which should print `True`:
 
    ```powershell
    (Get-FileHash .verify\research-song\candidate.json).Hash -eq (Get-FileHash .verify\research-song\stored.json).Hash
    ```
 
-4. Remove the old entry with `npm.cmd run --silent library:remove -- <old ID>`, and run `library:list` to confirm that only the new entry remains.
+4. Run `library:list` to confirm that the new entry sits where the old one was and that the old ID is gone. Don't save a redo as a new entry and remove the old one: that moves it to the top of "Recently added".
 
 Tell the user:
 

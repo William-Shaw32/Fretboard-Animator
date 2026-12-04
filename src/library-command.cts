@@ -1,11 +1,14 @@
 import { writeFileSync } from "node:fs";
 import {
-  compactLibrary, decodeAnimationBytes, isAnimationId, maxAnimationBytes, openLibrary, removeAnimations, saveAnimation,
+  compactLibrary, decodeAnimationBytes, isAnimationId, maxAnimationBytes, openLibrary, removeAnimations, replaceAnimation,
+  saveAnimation,
 } from "./library.cjs";
 
 const usage = [
   "Commands:",
   "  save                     Save the animation JSON piped to standard input.",
+  "  replace <id>             Save the revised JSON piped to standard input in place of a saved animation,",
+  "                           keeping its place in the list.",
   "  list                     List saved animations, newest first.",
   "  read <id> [--out <file>] Print a saved animation's JSON, or write it to a file.",
   "  remove <id> [<id> ...]   Remove one or more animations. Removes none if any ID is missing.",
@@ -48,6 +51,12 @@ async function main(): Promise<void> {
   const [command, ...args] = process.argv.slice(2);
   if (command === "save" && args.length === 0) {
     const result = await saveAnimation(await readInput());
+    process.stdout.write(`${JSON.stringify(result)}\n`);
+    return;
+  }
+  if (command === "replace" && args.length === 1) {
+    if (!isAnimationId(args[0])) throw new Error("replace needs one full animation ID from list.");
+    const result = await replaceAnimation(args[0], await readInput());
     process.stdout.write(`${JSON.stringify(result)}\n`);
     return;
   }

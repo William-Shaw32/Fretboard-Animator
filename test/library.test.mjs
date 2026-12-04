@@ -254,3 +254,51 @@ test("compact leaves no trace of removed animations in the database files", { ti
     rmSync(scratch, { recursive: true, force: true });
   }
 });
+
+test("replace revises an animation in its place in the list, so the order stays when it was added", { timeout: 25_000 }, async () => {
+  const tempRoot = resolve(tmpdir());
+  const scratch = mkdtempSync(join(tempRoot, "fretboard-library-test-"));
+  const directory = join(scratch, "data");
+  const titled = (title) => example.replace('"title": "Example"', `"title": "${title}"`);
+  try {
+    for (const title of ["Oldest", "Middle", "Newest"]) readOutput(await runCommand(directory, "save", titled(title)));
+    const before = readOutput(await runCommand(directory, "list"));
+    assert.deepEqual(before.map(({ title }) => title), ["Newest", "Middle", "Oldest"]);
+    const middle = before[1];
+
+    // An expansion that adds sections, saved long after the others, keeps the middle place.
+    const expanded = JSON.stringify({ ...JSON.parse(titled("Middle")), schemaVersion: 2, sections: [{ label: "Verse", startTick: 0 }] }, null, 2);
+    const replaced = readOutput(await runCommand(directory, ["replace", middle.id], expanded));
+    assert.equal(replaced.status, "replaced");
+    assert.deepEqual(replaced.previous, middle);
+    assert.notEqual(replaced.animation.id, middle.id);
+    const after = readOutput(await runCommand(directory, "list"));
+    assert.deepEqual(after, [before[0], replaced.animation, before[2]]);
+    assert.equal((await runCommand(directory, ["read", replaced.animation.id])).stdout, expanded);
+    assert.equal((await runCommand(directory, ["read", middle.id])).status, 1);
+
+    // The same content again changes nothing but the stored text.
+    const same = readOutput(await runCommand(directory, ["replace", replaced.animation.id], expanded));
+    assert.equal(same.status, "unchanged");
+    assert.equal(same.animation.id, replaced.animation.id);
+
+    // Failures change nothing.
+    const missing = "0".repeat(64);
+    for (const [args, input, reason] of [
+      [["replace", missing], titled("Other"), /not found\. Nothing was replaced/],
+      [["replace", "abc"], titled("Other"), /full animation ID/],
+      [["replace", replaced.animation.id], titled("Newest"), /already saved as .*Nothing was replaced/],
+      [["replace", replaced.animation.id], example.replace('"bpm": 120', '"bpm": 0'), /bpm/],
+      [["replace"], titled("Other"), /Unrecognized command/],
+    ]) {
+      const result = await runCommand(directory, args, input);
+      assert.equal(result.status, 1);
+      assert.equal(result.stdout, "");
+      assert.match(result.stderr, reason);
+    }
+    assert.deepEqual(readOutput(await runCommand(directory, "list")), after);
+  } finally {
+    assert.equal(dirname(scratch), tempRoot);
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});

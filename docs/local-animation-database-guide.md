@@ -22,9 +22,19 @@ Research the passage by following the [Research Guide](research-guide.md) before
 
 4. Check the exit code and parse the result. `saved` means a new entry was added. `already-saved` means the same decoded score already exists. Both results include its ID and display metadata. A nonzero exit code means the save failed. Read the diagnostic and correct the score if the intended values are known. Use `npm.cmd run --silent library:list` to verify the ID appears in the intended library.
 
-Use the library commands for every database operation: `library:save`, `library:list`, `library:read`, `library:remove`, and `library:compact`. Don't open the SQLite file directly. If an operation has no command yet, add one to `src/library-command.cts` with a test rather than running a one-off script.
+Use the library commands for every database operation: `library:save`, `library:replace`, `library:list`, `library:read`, `library:remove`, and `library:compact`. Don't open the SQLite file directly. If an operation has no command yet, add one to `src/library-command.cts` with a test rather than running a one-off script.
 
-Always use the save command for additions and edits. It validates the score before writing and keeps the original JSON text. Whitespace and object key order alone leave the ID unchanged. Changes to the decoded score, including metadata, create a separate entry. Tell the user the title and section that were saved, or that the entry was already present.
+Use the save command only for a new animation. It validates the score before writing and keeps the original JSON text. Whitespace and object key order alone leave the ID unchanged. Changes to the decoded score, including metadata, create a separate entry. Tell the user the title and section that were saved, or that the entry was already present.
+
+## Revise an animation in place
+
+The library lists animations in the order they were first added, and the app's "Recently added" sort follows that order. Saving a revision as a new entry and removing the old one moves the animation to the top, as if it were new. So for every change to an existing animation, such as a correction, an expansion, more sections, or a format upgrade, use the replace command. It validates the revised score the same way as save and writes it into the old entry's place:
+
+```powershell
+cmd.exe /d /c 'npm.cmd run --silent library:replace -- <ID> < .verify\animation.json'
+```
+
+On success it prints `{"status":"replaced","previous":{...},"animation":{...}}`. The animation gets the ID of its new content, so list the library again rather than reusing the old ID. The status is `unchanged` when the revision decodes to the same score. The command fails and changes nothing if the old ID isn't in the library, the revised score is invalid, or the revised score is already saved as another entry. Save a copy with `library:read <ID> --out` first if the old version might be wanted back.
 
 The user can rename, split, delete, and move an animation's [section markers](json-specification-v2.md) in the app. An edit rewrites only the `sections` array in the stored text and replaces the entry in place, so the entry's ID changes. List the library again rather than reusing an ID from before an edit.
 
@@ -44,9 +54,9 @@ Without `--out`, the command prints the stored JSON text unchanged. A missing ID
 
 For consecutive sections, read the saved scores and confirm their order. Check that the format version, recording, instrument, tuning and physical string order, fret count, tempo, and timing grid agree before concatenating their `bars` arrays. If a difference affects interpretation, resolve it from the source or by best judgment, and report the decision. Both versions use one tempo and meter for the combined animation. For [v2 section markers](json-specification-v2.md), add the tick count of the preceding scores to each marker's `startTick` and retain the resulting playback order.
 
-Give the combined entry a section label and approximate recording range that describe the whole excerpt. Verify the joined measure and note counts, and that the second section begins at the first section's end without introducing extra time. Save and verify the combined entry first. Keep the originals unless the user asks to remove them.
+Give the combined entry a section label and approximate recording range that describe the whole excerpt. Verify the joined measure and note counts, and that the second section begins at the first section's end without introducing extra time. Save and verify the combined entry first. Keep the originals unless the user asks to remove them. If the user asks for the combination to take the originals' place, replace the earliest-added original with the combined score, so it keeps that place, and then remove the other originals.
 
-For a correction, save and verify the revised score first. If the user asked for a replacement, remove the exact old entry after checking that the new and old IDs differ. If the save resolves to the old ID, the existing entry already contains the requested score.
+For a correction or replacement, use the replace command with the exact old ID, then list the library and verify the revised entry. If it reports `unchanged`, the existing entry already contains the requested score.
 
 ## Remove an animation
 

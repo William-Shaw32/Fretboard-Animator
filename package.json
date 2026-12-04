@@ -9,6 +9,7 @@
     "build": "tsc -p tsconfig.main.json && tsc -p tsconfig.renderer.json && node scripts/copy-renderer.mjs",
     "start": "npm run build && electron .",
     "library:save": "node --disable-warning=ExperimentalWarning dist/library-command.cjs save",
+    "library:replace": "node --disable-warning=ExperimentalWarning dist/library-command.cjs replace",
     "library:list": "node --disable-warning=ExperimentalWarning dist/library-command.cjs list",
     "library:read": "node --disable-warning=ExperimentalWarning dist/library-command.cjs read",
     "library:remove": "node --disable-warning=ExperimentalWarning dist/library-command.cjs remove",
