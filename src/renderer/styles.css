@@ -455,7 +455,7 @@ h1, h2, p, dl, dd { margin: 0; }
 .section-menu-hint { color: var(--muted); font-size: 11px; }
 .section-menu-item:disabled .section-menu-hint { color: #555; }
 
-/* The name field opened by double-clicking a section. It sits over the section, wider when the section is short. */
+/* The name field opened by double-clicking a section. It covers exactly the section; long text scrolls inside it. */
 .section-rename {
   position: absolute;
   z-index: 3;

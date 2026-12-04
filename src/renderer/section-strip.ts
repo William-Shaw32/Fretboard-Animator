@@ -16,6 +16,25 @@ export interface SectionStripOptions {
   save?(sections: SectionEdit[]): Promise<void>;
 }
 
+/**
+ * Shortens a section name to fit, cutting from the middle so a short ending that tells similar sections apart
+ * survives: "Chorus 3" becomes "Chor… 3" and "Guitar Solo B" becomes "Guitar So… B". A name without such an ending
+ * is cut at the end instead. `fits` says whether a candidate fits the space.
+ */
+export function shortenLabel(name: string, fits: (text: string) => boolean): string {
+  if (fits(name)) return name;
+  // A last word of up to three characters, such as 3, B, IV, or 2b, is worth keeping.
+  const ending = /\s(\S{1,3})$/.exec(name);
+  const tail = ending && ending.index > 0 ? ` ${ending[1]}` : "";
+  const head = tail ? name.slice(0, ending!.index) : name;
+  for (let length = head.length - 1; length >= 1; length--) {
+    const candidate = `${head.slice(0, length).trimEnd()}…${tail}`;
+    if (fits(candidate)) return candidate;
+  }
+  // Too narrow for any of the head: keep the ending if it fits, else let the strip clip the text.
+  return tail && fits(`…${tail}`) ? `…${tail}` : `${head.slice(0, 1)}…`;
+}
+
 export interface SectionStrip {
   /** Highlights the section under the playhead and names it in the readout. */
   update(position: number): void;
@@ -40,6 +59,7 @@ export function mountSectionStrip(options: SectionStripOptions): SectionStrip {
   let lastPosition = 0;
   let busy = false;
   let closeMenu: (() => void) | undefined;
+  const measure = document.createElement("canvas").getContext("2d")!;
 
   const edits = (): SectionEdit[] => passage.sections.map(({ label, startTick }) => ({ label, startTick }));
   const endOf = (index: number, sections: readonly SectionEdit[] = passage.sections): number =>
@@ -60,6 +80,19 @@ export function mountSectionStrip(options: SectionStripOptions): SectionStrip {
       buttons[index].style.right = `${100 * ((totalTicks - endOf(index, sections)) / totalTicks)}%`;
       if (index > 0) boundaries[index - 1].style.left = `${100 * (startTick / totalTicks)}%`;
     });
+    buttons.forEach((_, index) => fitLabel(index));
+  }
+
+  /** Shows as much of a section's name as fits its width, keeping a short ending such as "3" or "B". */
+  function fitLabel(index: number): void {
+    const label = buttons[index]?.querySelector<HTMLElement>(".section-marker-label");
+    const name = passage.sections[index]?.label;
+    if (!label || name === undefined) return;
+    const room = label.clientWidth;
+    // The current section is bold, so measure in the label's own font.
+    measure.font = getComputedStyle(label).font;
+    const text = shortenLabel(name, candidate => measure.measureText(candidate).width <= room + 0.5);
+    if (label.textContent !== text) label.textContent = text;
   }
 
   function draw(): void {
@@ -117,6 +150,9 @@ export function mountSectionStrip(options: SectionStripOptions): SectionStrip {
     buttons[shown]?.removeAttribute("aria-current");
     buttons[section]?.setAttribute("aria-current", "true");
     readout.textContent = passage.sections[section]?.label ?? "—";
+    // Their font weight changed, so their names may fit differently.
+    fitLabel(shown);
+    fitLabel(section);
     shown = section;
   }
 
@@ -159,11 +195,9 @@ export function mountSectionStrip(options: SectionStripOptions): SectionStrip {
     input.maxLength = maxSectionLabelLength;
     input.spellcheck = false;
     input.setAttribute("aria-label", `Rename ${section.label}`);
-    // Give a short section room to type, and keep the field inside the strip.
-    const room = container.clientWidth;
-    const width = Math.min(room, Math.max(button.offsetWidth, 160));
-    input.style.width = `${width}px`;
-    input.style.left = `${Math.min(button.offsetLeft, room - width)}px`;
+    // The field covers exactly the section, so it stays the size the name will have once saved.
+    input.style.width = `${button.offsetWidth}px`;
+    input.style.left = `${button.offsetLeft}px`;
     button.classList.add("renaming");
     container.append(input);
     input.focus();
@@ -366,6 +400,9 @@ export function mountSectionStrip(options: SectionStripOptions): SectionStrip {
     }, { signal });
   }
 
+  const resize = new ResizeObserver(() => buttons.forEach((_, index) => fitLabel(index)));
+  resize.observe(container);
+  signal.addEventListener("abort", () => resize.disconnect());
   draw();
   return { update };
 }
