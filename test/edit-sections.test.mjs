@@ -28,7 +28,7 @@ test("editing sections replaces the entry in place and keeps the rest of the sto
   const library = await openLibrary();
   try {
     const before = library.list();
-    assert.deepEqual(before.map(({ title }) => title), ["Another", "Section marker example", "T-Bone Shuffle"]);
+    assert.deepEqual(before.map(({ title }) => title), ["Another", "Section marker example"]);
 
     // Rename, split, and move a boundary in one edit.
     const edited = library.setSections(first.id, [
@@ -40,7 +40,7 @@ test("editing sections replaces the entry in place and keeps the rest of the sto
     assert.notEqual(edited.id, first.id);
     assert.equal(library.read(first.id), null);
     // Same place in the list, same metadata, new ID.
-    assert.deepEqual(library.list(), [before[0], { ...before[1], id: edited.id }, before[2]]);
+    assert.deepEqual(library.list(), [before[0], { ...before[1], id: edited.id }]);
     const text = library.read(edited.id);
     assert.equal(notesText(text), notesText(example));
     assert.equal(sectionsText(text), `"sections": [

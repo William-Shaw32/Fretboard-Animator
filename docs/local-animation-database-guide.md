@@ -56,7 +56,7 @@ Remove only when the user asks. Resolve the exact ID with `library:list` and che
 npm.cmd run --silent library:remove -- <ID> [<ID> ...]
 ```
 
-The removal is all or nothing. If any ID is malformed, repeated, or not in the library, the command exits with a nonzero code and removes nothing. On success it prints `{"status":"removed","animations":[...]}` with the summary of each removed entry. Run `library:list` again to confirm the IDs are gone. After a combination or replacement, verify that the new ID is still present. To restore a removed score, pass its saved copy to `library:save`; it gets the same ID as before. Opening an existing library does not re-add the bundled sample after it has been removed.
+The removal is all or nothing. If any ID is malformed, repeated, or not in the library, the command exits with a nonzero code and removes nothing. On success it prints `{"status":"removed","animations":[...]}` with the summary of each removed entry. Run `library:list` again to confirm the IDs are gone. After a combination or replacement, verify that the new ID is still present. To restore a removed score, pass its saved copy to `library:save`; it gets the same ID as before. A new library starts empty.
 
 Removal hides an animation from the app and the commands, but SQLite keeps its old bytes in the file's free space and log until they are overwritten. When the user wants a removed animation erased completely, run the compact command afterwards. It rebuilds the database file and empties its log, then prints `{"status":"compacted","animations":<count kept>}`. If the app holds the library open, the command fails and asks you to close the app and run it again.
 

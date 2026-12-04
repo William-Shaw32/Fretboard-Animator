@@ -11,10 +11,10 @@ const spec = readFileSync(new URL("../docs/json-specification-v1.md", import.met
 const example = spec.match(/```json\r?\n([\s\S]*?)\r?\n```/)[1];
 const v2Spec = readFileSync(new URL("../docs/json-specification-v2.md", import.meta.url), "utf8");
 const v2Example = v2Spec.match(/```json\r?\n([\s\S]*?)\r?\n```/)[1];
-const bundled = readFileSync(new URL("../src/renderer/t-bone-shuffle.json", import.meta.url), "utf8");
+const bundled = readFileSync(new URL("./fixtures/t-bone-shuffle-v1.json", import.meta.url), "utf8");
 const command = fileURLToPath(new URL("../dist/library-command.cjs", import.meta.url));
 
-test("spec example and bundled animation keep their existing timing and pitches", () => {
+test("spec example and v1 fixture keep their existing timing and pitches", () => {
   const passage = readPassageJson(example);
   assert.equal(passage.duration, 4);
   assert.deepEqual(passage.sections, []);
@@ -147,7 +147,8 @@ test("local command validates before writing, then persists and deduplicates con
     assert.deepEqual(results[0].animation, results[1].animation);
 
     const before = readOutput(await runCommand(directory, "list"));
-    assert.deepEqual(before.map(({ title }) => title), [score.title, JSON.parse(bundled).title]);
+    // A new library starts empty, so it holds only the score just saved.
+    assert.deepEqual(before.map(({ title }) => title), [score.title]);
     assert.equal(before[0].performer, score.performer);
 
     const invalidUpdate = await runCommand(directory, "save", JSON.stringify({ ...score, fretCount: 0 }));
@@ -186,7 +187,6 @@ test("local command reads and removes animations by ID", { timeout: 25_000 }, as
   try {
     const text = example.replace('"title": "Example"', '"title": "Étude ♯"');
     const { animation } = readOutput(await runCommand(directory, "save", text));
-    const sampleId = readOutput(await runCommand(directory, "list"))[1].id;
 
     const printed = await runCommand(directory, ["read", animation.id]);
     assert.equal(printed.status, 0, printed.stderr);
@@ -211,11 +211,11 @@ test("local command reads and removes animations by ID", { timeout: 25_000 }, as
       assert.equal(result.stdout, "");
       assert.match(result.stderr, reason);
     }
-    assert.equal(readOutput(await runCommand(directory, "list")).length, 2);
+    assert.equal(readOutput(await runCommand(directory, "list")).length, 1);
 
-    const removed = readOutput(await runCommand(directory, ["remove", animation.id, sampleId]));
+    const removed = readOutput(await runCommand(directory, ["remove", animation.id]));
     assert.equal(removed.status, "removed");
-    assert.deepEqual(removed.animations.map(({ id }) => id), [animation.id, sampleId]);
+    assert.deepEqual(removed.animations.map(({ id }) => id), [animation.id]);
     assert.deepEqual(readOutput(await runCommand(directory, "list")), []);
 
     // A removed score can be restored from its saved copy, with the same ID.
@@ -242,9 +242,9 @@ test("compact leaves no trace of removed animations in the database files", { ti
     readOutput(await runCommand(directory, ["remove", animation.id]));
     assert.ok(storedBytes().includes(marker), "removal alone should leave the old bytes, or this test proves nothing");
 
-    assert.deepEqual(readOutput(await runCommand(directory, "compact")), { status: "compacted", animations: 1 });
+    assert.deepEqual(readOutput(await runCommand(directory, "compact")), { status: "compacted", animations: 0 });
     assert.equal(storedBytes().includes(marker), false);
-    assert.deepEqual(readOutput(await runCommand(directory, "list")).map(({ title }) => title), [JSON.parse(bundled).title]);
+    assert.deepEqual(readOutput(await runCommand(directory, "list")), []);
 
     const extra = await runCommand(directory, ["compact", "now"]);
     assert.equal(extra.status, 1);

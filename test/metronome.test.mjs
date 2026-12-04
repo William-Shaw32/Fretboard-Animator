@@ -6,7 +6,7 @@ import { readPassageJson } from "../dist/renderer/score.js";
 
 const spec = readFileSync(new URL("../docs/json-specification-v1.md", import.meta.url), "utf8");
 const example = readPassageJson(spec.match(/```json\r?\n([\s\S]*?)\r?\n```/)[1]);
-const bundled = readPassageJson(readFileSync(new URL("../src/renderer/t-bone-shuffle.json", import.meta.url), "utf8"));
+const bundled = readPassageJson(readFileSync(new URL("./fixtures/t-bone-shuffle-v1.json", import.meta.url), "utf8"));
 const rate = 48_000;
 
 test("metronome clicks once per tempo beat and accents each bar's first beat", () => {

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
@@ -86,7 +86,7 @@ export function decodeAnimationBytes(bytes: Uint8Array): string {
 export async function openLibrary(): Promise<AnimationLibrary> {
   const { readPassageJson } = await import("./renderer/score.js");
   const { decodeScoreJson } = await import("./renderer/score-json.js");
-  const database = await connectLibrary(readPassageJson);
+  const database = await connectLibrary();
   const read = (id: string): string | null => {
     const row = database.prepare("SELECT score_json FROM animations WHERE id = ?").get(id);
     return (row?.score_json as string | undefined) ?? null;
@@ -137,8 +137,7 @@ export async function removeAnimations(ids: readonly string[]): Promise<Animatio
     if (!isAnimationId(id)) throw new Error(`${JSON.stringify(id)} is not a full animation ID.`);
   }
   if (new Set(ids).size !== ids.length) throw new Error("The same animation ID was given more than once.");
-  const { readPassageJson } = await import("./renderer/score.js");
-  const database = await connectLibrary(readPassageJson);
+  const database = await connectLibrary();
   try {
     database.exec("BEGIN IMMEDIATE");
     try {
@@ -170,8 +169,7 @@ export async function removeAnimations(ids: readonly string[]): Promise<Animatio
  * such as the open app keeps the log from being emptied.
  */
 export async function compactLibrary(): Promise<number> {
-  const { readPassageJson } = await import("./renderer/score.js");
-  const database = await connectLibrary(readPassageJson);
+  const database = await connectLibrary();
   try {
     database.exec("VACUUM");
     const checkpoint = database.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get();
@@ -187,7 +185,7 @@ export async function compactLibrary(): Promise<number> {
 export async function saveAnimation(text: string): Promise<SaveResult> {
   const { readPassageJson } = await import("./renderer/score.js");
   const animation = prepareAnimation(text, readPassageJson);
-  const database = await connectLibrary(readPassageJson);
+  const database = await connectLibrary();
   try {
     return insertAnimation(database, animation);
   } finally {
@@ -208,7 +206,7 @@ function prepareAnimation(text: string, parse: ParseAnimation): PreparedAnimatio
   return { text, summary: { id, title, artist, instrument, section, performer, recordingRange } };
 }
 
-async function connectLibrary(parse: ParseAnimation): Promise<DatabaseSync> {
+async function connectLibrary(): Promise<DatabaseSync> {
   const directory = process.env.FRETBOARD_ANIMATOR_DATA_DIR ?? resolve(__dirname, "../.library");
   if (!isAbsolute(directory)) throw new Error("FRETBOARD_ANIMATOR_DATA_DIR must be an absolute path.");
   mkdirSync(directory, { recursive: true });
@@ -219,8 +217,6 @@ async function connectLibrary(parse: ParseAnimation): Promise<DatabaseSync> {
     const currentVersion = readVersion.get()?.user_version;
     if (currentVersion === librarySchemaVersion) return database;
     if (currentVersion !== 0) throw new Error("Unsupported animation library database version.");
-    const sampleBytes = readFileSync(join(__dirname, "renderer", "t-bone-shuffle.json"));
-    const sample = prepareAnimation(decodeAnimationBytes(sampleBytes), parse);
     await enableWal(database);
     database.exec("BEGIN IMMEDIATE");
     try {
@@ -233,7 +229,6 @@ async function connectLibrary(parse: ParseAnimation): Promise<DatabaseSync> {
           score_json TEXT NOT NULL,
           summary TEXT NOT NULL
         ) STRICT`);
-        insertAnimation(database, sample);
         database.exec(`PRAGMA user_version = ${librarySchemaVersion}`);
       } else if (version !== librarySchemaVersion) {
         throw new Error("Unsupported animation library database version.");
