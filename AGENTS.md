@@ -23,7 +23,7 @@ An offline Windows desktop app (Electron + TypeScript) that stores guitar and ba
 - `src/library-command.cts`: the local commands for saving, listing, reading, removing, and compacting animations (`npm.cmd run --silent library:<command>`).
 - `src/renderer/score.ts`: the Parser. Its `readPassageJson` entry point validates score JSON text and converts it to timed notes.
 - `src/renderer/audio.ts`: renders the whole passage into one AudioBuffer. The Web Audio clock is the single playback clock, and highlights read their position from it. The metronome is a second buffer with one click per tempo beat (accented on each bar's first beat). It starts with the notes at the same time and position, so it stays sample-aligned. Toggling it only changes its gain.
-- `src/renderer/fretboard.ts`: Canvas 2D fretboard. The static neck is cached, and only the active note is redrawn. Two modes: `full` (whole neck) and `fit` (fret range used by the passage, with context, fixed for the whole passage).
+- `src/renderer/fretboard.ts`: Canvas 2D fretboard. The static neck is cached, and only the active note is redrawn. Two modes: `full` (whole neck) and `fit` (range of fretted notes in the passage, with context, fixed for the whole passage). Columns start at fret 1, with no open column. An open note lights its whole visible string, with a flash that sweeps away from the nut on the attack, and doesn't affect the fit range.
 - `src/renderer/renderer.ts`: library selection, transport controls, scrubbing, readouts, and the metronome toggle (button or M key), whose setting persists across animations for the session.
 - `src/renderer/t-bone-shuffle.json`: bundled sample (4-string bass).
 - `verify-setup.cts`: smoke check for Electron's built-in `node:sqlite`.

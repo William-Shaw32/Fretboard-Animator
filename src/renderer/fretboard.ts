@@ -34,17 +34,19 @@ const inlays = new Set([3, 5, 7, 9, 12, 15, 17, 19, 21, 24]);
 const face = '"Segoe UI", system-ui, sans-serif';
 const figures = '"Cascadia Mono", Consolas, monospace';
 
+// Columns run from fret 1. Open notes light their whole string, so they never widen the fitted range.
 function fitRange({ fretCount, usedFrets }: FretboardSpec): [number, number] {
-  if (!usedFrets.length) return [0, Math.min(5, fretCount)];
-  const [minimum, maximum] = usedFrets.reduce(
+  const fretted = usedFrets.filter(fret => fret > 0);
+  if (!fretted.length) return [1, Math.min(5, fretCount)];
+  const [minimum, maximum] = fretted.reduce(
     ([low, high], fret) => [Math.min(low, fret), Math.max(high, fret)],
-    [fretCount, 0]
+    [fretCount, 1]
   );
-  let first = Math.max(0, minimum - 1);
+  let first = Math.max(1, minimum - 1);
   let last = Math.min(fretCount, maximum + 1);
   // Retain a few landmarks when an exercise stays near one position.
-  while (last - first < 4 && (first > 0 || last < fretCount)) {
-    first = Math.max(0, first - 1);
+  while (last - first < 4 && (first > 1 || last < fretCount)) {
+    first = Math.max(1, first - 1);
     last = Math.min(fretCount, last + 1);
   }
   return [first, last];
@@ -60,7 +62,7 @@ function makeLayout(
   const right = width - (width < 680 ? 22 : 29);
   const fretNumbers = Array.from({ length: last - first + 1 }, (_, index) => first + index);
   // Equal-tempered spacing with a small readability floor on the narrowest frets.
-  const weights = fretNumbers.map(fret => fret === 0 ? 0.86 : 0.32 + 0.68 * 2 ** (-(fret - first) / 12));
+  const weights = fretNumbers.map(fret => 0.32 + 0.68 * 2 ** (-(fret - first) / 12));
   const unit = (right - left) / weights.reduce((sum, weight) => sum + weight, 0);
   let x = left;
   const frets = fretNumbers.map((number, index) => {
@@ -72,7 +74,7 @@ function makeLayout(
   const neckHeight = Math.min(height - 65, 233);
   return {
     left, right, stringCount, frets,
-    nut: first === 0 ? frets[0].right : undefined,
+    nut: first === 1 ? left : undefined,
     middle,
     height: neckHeight,
     numbersY: middle - neckHeight / 2 - 22
@@ -140,7 +142,6 @@ function drawNeck(context: CanvasRenderingContext2D, layout: Layout): void {
   }
 
   for (const fret of layout.frets) {
-    if (fret.number === 0) continue;
     if (fret.number % 2 === 0) {
       context.fillStyle = "rgba(255,255,255,0.013)";
       context.fillRect(fret.left, top, fret.right - fret.left, height);
@@ -197,9 +198,8 @@ function drawFurniture(
   context.textBaseline = "middle";
   context.font = `600 11px ${figures}`;
   for (const fret of frets) {
-    context.fillStyle = fret.number === 0 || inlays.has(fret.number) ? "#ababab" : "#777777";
-    const label = fret.number === 0 ? "OPEN" : String(fret.number);
-    context.fillText(label, fret.center, numbersY);
+    context.fillStyle = inlays.has(fret.number) ? "#ababab" : "#777777";
+    context.fillText(String(fret.number), fret.center, numbersY);
   }
 
   strings.forEach(({ name }, string) => {
@@ -225,8 +225,86 @@ function drawFurniture(
     context.stroke();
     context.font = `650 13px ${face}`;
     context.fillStyle = "#b5b5b5";
-    context.fillText(name, left * 0.41, leftY);
+    context.fillText(name, labelX(layout), leftY);
   });
+  context.lineWidth = 1;
+}
+
+function labelX(layout: Layout): number {
+  return layout.left * 0.41;
+}
+
+function strokeString(context: CanvasRenderingContext2D, layout: Layout, string: number, style: string | CanvasGradient, width: number): void {
+  context.strokeStyle = style;
+  context.lineWidth = width;
+  context.beginPath();
+  context.moveTo(layout.left, stringY(layout, string, layout.left));
+  context.lineTo(layout.right, stringY(layout, string, layout.right));
+  context.stroke();
+}
+
+// An open note lights its whole visible string: a bright flash that sweeps away from the nut on the attack,
+// then a steady glow while the note sounds. Its name replaces the string label at the left edge.
+function drawOpenNote(
+  context: CanvasRenderingContext2D,
+  layout: Layout,
+  note: FretboardNote,
+  attack: number
+): void {
+  const { left, right, stringCount } = layout;
+  const string = note.string;
+  const thickness = 0.78 + (string / Math.max(stringCount - 1, 1)) * 1.7;
+  context.save();
+  // Keep the light on the neck, so it ends at the nut or the edge of the view.
+  traceNeck(context, layout);
+  context.clip();
+
+  // Soft light spilling onto the board around the string.
+  strokeString(context, layout, string, `rgba(255,255,255,${0.05 + attack * 0.09})`, 22 + attack * 14);
+  strokeString(context, layout, string, `rgba(255,255,255,${0.1 + attack * 0.16})`, 9 + attack * 6);
+
+  // The string itself, glowing white.
+  context.shadowColor = `rgba(255,255,255,${0.75 + attack * 0.25})`;
+  context.shadowBlur = 9 + attack * 12;
+  strokeString(context, layout, string, `rgba(255,255,255,${0.78 + attack * 0.22})`, thickness + 1.2 + attack);
+  context.shadowBlur = 0;
+
+  // A bright band travels outward from the nut as the attack fades.
+  if (attack > 0) {
+    const center = left + (right - left) * (1 - attack);
+    const reach = (right - left) * 0.16;
+    for (const [alpha, width] of [[0.32, 30], [0.9, 7]]) {
+      const sweep = context.createLinearGradient(center - reach, 0, center + reach, 0);
+      sweep.addColorStop(0, "rgba(255,255,255,0)");
+      sweep.addColorStop(0.5, `rgba(255,255,255,${alpha * Math.min(1, attack * 1.6)})`);
+      sweep.addColorStop(1, "rgba(255,255,255,0)");
+      strokeString(context, layout, string, sweep, width);
+    }
+  }
+  context.restore();
+
+  // Name badge over the string label, matching the fretted note markers.
+  const x = labelX(layout);
+  const y = stringY(layout, string, left);
+  const radius = Math.min(11.5, x - 4);
+  const haloRadius = radius + 12 + attack * 10;
+  const halo = context.createRadialGradient(x, y, radius * 0.7, x, y, haloRadius);
+  halo.addColorStop(0, `rgba(255,255,255,${0.2 + attack * 0.25})`);
+  halo.addColorStop(1, "rgba(255,255,255,0)");
+  context.fillStyle = halo;
+  context.fillRect(x - haloRadius, y - haloRadius, haloRadius * 2, haloRadius * 2);
+  const lens = context.createLinearGradient(0, y - radius, 0, y + radius);
+  lens.addColorStop(0, "#ffffff");
+  lens.addColorStop(1, "#cbcbcb");
+  context.fillStyle = lens;
+  context.beginPath();
+  context.arc(x, y, radius, 0, Math.PI * 2);
+  context.fill();
+  context.fillStyle = "#171717";
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.font = `750 10px ${figures}`;
+  context.fillText(note.pitch, x, y + 0.4, radius * 1.68);
   context.lineWidth = 1;
 }
 
@@ -236,6 +314,11 @@ function drawNote(
   note: FretboardNote,
   attack: number
 ): void {
+  if (note.string < 0 || note.string >= layout.stringCount) return;
+  if (note.fret === 0) {
+    drawOpenNote(context, layout, note, attack);
+    return;
+  }
   const fret = layout.frets.find(column => column.number === note.fret);
   if (!fret || note.string < 0 || note.string >= layout.stringCount) return;
   const x = fret.center;
@@ -340,7 +423,7 @@ export class FretboardView {
 
   private drawBackdrop(): void {
     if (!this.width || !this.height) return;
-    const range: [number, number] = this.mode === "full" ? [0, this.spec.fretCount] : this.fittedRange;
+    const range: [number, number] = this.mode === "full" ? [1, this.spec.fretCount] : this.fittedRange;
     this.layout = makeLayout(this.width, this.height, this.spec.strings.length, range);
     this.backdropContext.clearRect(0, 0, this.width, this.height);
     drawNeck(this.backdropContext, this.layout);
