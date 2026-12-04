@@ -3,7 +3,8 @@ import { contextBridge, ipcRenderer } from "electron";
 contextBridge.exposeInMainWorld("animationLibrary", {
   list: () => ipcRenderer.invoke("animation-library:list"),
   read: (id: string) => ipcRenderer.invoke("animation-library:read", id),
-  // The only write: renaming a section marker. The main process validates the renamed score before saving it.
-  renameSection: (id: string, index: number, label: string) =>
-    ipcRenderer.invoke("animation-library:rename-section", id, index, label),
+  // The only write: replacing a saved animation's section markers. The main process validates the edited score
+  // with the Parser before saving it, and nothing else in the score can change.
+  setSections: (id: string, sections: { label: string; startTick: number }[]) =>
+    ipcRenderer.invoke("animation-library:set-sections", id, sections),
 });

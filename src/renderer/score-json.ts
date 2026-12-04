@@ -1,6 +1,6 @@
 /**
  * Decodes score JSON text after checking duplicate keys and numeric spelling. When `spans` is given, it also
- * records where each value's text starts and ends, keyed by path such as `Animation["sections"][0]["label"]`,
+ * records where each scalar or array value's text starts and ends, keyed by path such as `Animation["sections"][0]["label"]`,
  * so an edit can replace one value and keep the rest of the original text.
  */
 export function decodeScoreJson(source: string, spans?: Map<string, [number, number]>): unknown {
@@ -10,6 +10,7 @@ export function decodeScoreJson(source: string, spans?: Map<string, [number, num
   const decimalPattern = /^\d+(?:\.\d+)?$/;
   let offset = 0;
   let tokenStart = 0;
+  let closedAt = 0;
   let token: string | undefined;
 
   function invalidJson(message: string): never {
@@ -17,6 +18,8 @@ export function decodeScoreJson(source: string, spans?: Map<string, [number, num
   }
 
   function advance(): void {
+    // Where the token being left behind ends, such as an array's closing bracket.
+    closedAt = offset;
     tokenStart = offset;
     tokenPattern.lastIndex = offset;
     const match = tokenPattern.exec(source);
@@ -76,7 +79,9 @@ export function decodeScoreJson(source: string, spans?: Map<string, [number, num
       return;
     }
     if (token === "[") {
+      const start = tokenStart;
       readArray(path, depth);
+      spans?.set(path, [start, closedAt]);
       return;
     }
     if (!token) invalidJson("Expected a value.");

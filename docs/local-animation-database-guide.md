@@ -26,7 +26,7 @@ Use the library commands for every database operation: `library:save`, `library:
 
 Always use the save command for additions and edits. It validates the score before writing and keeps the original JSON text. Whitespace and object key order alone leave the ID unchanged. Changes to the decoded score, including metadata, create a separate entry. Tell the user the title and section that were saved, or that the entry was already present.
 
-The user can rename an animation's [section markers](json-specification-v2.md) in the app. A rename rewrites only that label in the stored text and replaces the entry in place, so the entry's ID changes. List the library again rather than reusing an ID from before a rename.
+The user can rename, split, delete, and move an animation's [section markers](json-specification-v2.md) in the app. An edit rewrites only the `sections` array in the stored text and replaces the entry in place, so the entry's ID changes. List the library again rather than reusing an ID from before an edit.
 
 ## Find and read a saved animation
 

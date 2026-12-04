@@ -32,14 +32,39 @@ export interface AnimationLibrary {
   list(): AnimationSummary[];
   read(id: string): string | null;
   /**
-   * Renames one section marker of a saved animation. The renamed score replaces the entry in place, keeping its
-   * place in the list, under the ID of its new content. Returns the entry's new summary.
+   * Replaces the section markers of a saved animation that already has some, for renames, splits, deletes, moved
+   * boundaries, and undo. Only the `sections` array's text changes. The edited score replaces the entry in place,
+   * keeping its place in the list, under the ID of its new content. Returns the entry's new summary.
    */
-  renameSection(id: string, index: number, label: string): AnimationSummary;
+  setSections(id: string, sections: readonly SectionEdit[]): AnimationSummary;
   close(): void;
 }
 
+export interface SectionEdit {
+  label: string;
+  startTick: number;
+}
+
 export const maxSectionLabelLength = 80;
+
+/** Checks sections sent by the player, trimming each label. The Parser then checks ticks against the score. */
+export function readSectionEdits(value: unknown): SectionEdit[] {
+  if (!Array.isArray(value) || value.length === 0) throw new Error("An animation with sections must keep at least one.");
+  return value.map((item: unknown, index) => {
+    const { label, startTick } = (item ?? {}) as Record<string, unknown>;
+    const name = typeof label === "string" ? label.trim() : "";
+    if (!name) throw new Error(`Section ${index + 1} needs a name.`);
+    if (name.length > maxSectionLabelLength) throw new Error(`A section name can be at most ${maxSectionLabelLength} characters.`);
+    if (!Number.isSafeInteger(startTick) || (startTick as number) < 0) throw new Error(`Section ${index + 1} has an invalid start.`);
+    return { label: name, startTick: startTick as number };
+  });
+}
+
+/** Writes sections one marker per line, indented to match the line that holds the `sections` key. */
+function formatSections(sections: readonly SectionEdit[], indent: string): string {
+  const lines = sections.map(({ label, startTick }) => `${indent}  { "label": ${JSON.stringify(label)}, "startTick": ${startTick} }`);
+  return `[\n${lines.join(",\n")}\n${indent}]`;
+}
 
 type ParseAnimation = (text: string) => Passage;
 
@@ -70,20 +95,21 @@ export async function openLibrary(): Promise<AnimationLibrary> {
     list: () => database.prepare("SELECT summary FROM animations ORDER BY sequence DESC").all()
       .map((row) => JSON.parse(row.summary as string) as AnimationSummary),
     read,
-    renameSection: (id, index, label) => {
-      const name = label.trim();
-      if (!name) throw new Error("A section name can't be blank.");
-      if (name.length > maxSectionLabelLength) throw new Error(`A section name can be at most ${maxSectionLabelLength} characters.`);
+    setSections: (id, edits) => {
+      const sections = readSectionEdits(edits);
       database.exec("BEGIN IMMEDIATE");
       try {
         const text = read(id);
         if (text === null) throw new Error("The animation was not found.");
         const spans = new Map<string, [number, number]>();
         decodeScoreJson(text, spans);
-        const span = spans.get(`Animation["sections"][${index}]["label"]`);
-        if (!span) throw new Error(`The animation has no section ${index + 1}.`);
-        // Replace only the label's text, so the rest of the stored score keeps its original spelling.
-        const renamed = prepareAnimation(text.slice(0, span[0]) + JSON.stringify(name) + text.slice(span[1]), readPassageJson);
+        const span = spans.get(`Animation["sections"]`);
+        if (!span) throw new Error("The animation has no sections to edit.");
+        // Replace only the sections array, so the notes and the rest of the stored score keep their original text.
+        const lineStart = text.lastIndexOf("\n", span[0]) + 1;
+        const indent = /^[\t ]*/.exec(text.slice(lineStart, span[0]))![0];
+        const edited = text.slice(0, span[0]) + formatSections(sections, indent) + text.slice(span[1]);
+        const renamed = prepareAnimation(edited, readPassageJson);
         const { id: newId } = renamed.summary;
         if (newId !== id) {
           if (database.prepare("SELECT 1 FROM animations WHERE id = ?").get(newId)) {

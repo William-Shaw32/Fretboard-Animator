@@ -10,12 +10,17 @@ interface AnimationSummary {
 interface AnimationLibrary {
   list(): Promise<AnimationSummary[]>;
   read(id: string): Promise<string | null>;
-  renameSection(id: string, index: number, label: string): Promise<AnimationSummary>;
+  setSections(id: string, sections: SectionEdit[]): Promise<AnimationSummary>;
+}
+
+export interface SectionEdit {
+  label: string;
+  startTick: number;
 }
 
 export interface LibraryControls {
-  /** Saves a section's new name and returns the animation's new ID. The open animation stays open. */
-  renameSection(id: string, index: number, label: string): Promise<string>;
+  /** Saves an animation's edited sections and returns its new ID. The open animation stays open. */
+  setSections(id: string, sections: SectionEdit[]): Promise<string>;
 }
 
 declare global {
@@ -170,9 +175,9 @@ export function mountLibrary(openAnimation: (json: string, id: string) => void):
   void refresh();
 
   return {
-    renameSection: async (id, index, label) => {
-      const { id: newId } = await api.renameSection(id, index, label);
-      // The renamed score has a new ID. Keep it selected without reopening it, then show the new list.
+    setSections: async (id, sections) => {
+      const { id: newId } = await api.setSections(id, sections);
+      // The edited score has a new ID. Keep it selected without reopening it, then show the new list.
       if (selectedId === id) {
         selectedId = newId;
         // A refresh may already have drawn the new list while the rename was saving.

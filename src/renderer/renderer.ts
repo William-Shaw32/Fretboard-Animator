@@ -2,6 +2,8 @@ import { PassagePlayer } from "./audio.js";
 import { FretboardView, type FretboardMode } from "./fretboard.js";
 import { mountLibrary } from "./library-view.js";
 import { noteAt, readPassageJson, type Passage, type TimedNote } from "./score.js";
+import { mountSectionStrip, type SectionStrip } from "./section-strip.js";
+import { describePosition, mountTimeline, type Timeline } from "./timeline.js";
 
 function required<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -18,9 +20,6 @@ function updateText(id: string, value: string): void {
 // fretCount, which only bounds the frets a score may use. A future setting can let the player change it.
 const playerFretCount = 20;
 
-// Matches the library's limit (maxSectionLabelLength in library.cts), so the field stops where a save would fail.
-const maxSectionLabelLength = 80;
-
 // The metronome setting outlives each mounted animation, so it stays on when another one opens.
 let metronomeOn = false;
 
@@ -34,7 +33,8 @@ function mount(passage: Passage, id: string): () => void {
   const canvas = required<HTMLCanvasElement>("fretboard");
   const playButton = required<HTMLButtonElement>("play-button");
   const replayButton = required<HTMLButtonElement>("replay-button");
-  const progress = required<HTMLInputElement>("progress");
+  const ruler = required("ruler");
+  const playhead = required("playhead");
   const sectionMarkers = required("section-markers");
   const playLabel = required("play-label");
   const elapsed = required("elapsed");
@@ -84,16 +84,14 @@ function mount(passage: Passage, id: string): () => void {
 
   let frameId = 0;
   let starting = false;
-  let scrub: { pointerId: number; resume: boolean } | undefined;
   let shownNote: TimedNote | undefined;
-  let shownBar = 0;
+  let shownBar = "";
   let shownTime = "";
-  let shownTick = -1;
   let shownAttack = 0;
   let shownBeat = -1;
   let shownDownbeat = false;
-  let shownSection = -2;
-  const sectionButtons: HTMLButtonElement[] = [];
+  let strip: SectionStrip | undefined;
+  let timeline: Timeline | undefined;
 
   function updateTransport(): void {
     playButton.disabled = starting;
@@ -106,33 +104,20 @@ function mount(passage: Passage, id: string): () => void {
 
   function render(): void {
     const position = player.position;
-    const ratio = position / passage.duration;
-    const progressTick = Math.round(ratio * Number(progress.max));
-    if (shownTick !== progressTick) {
-      shownTick = progressTick;
-      progress.valueAsNumber = progressTick;
-      progress.style.setProperty("--progress-fill", `${ratio * 100}%`);
-    }
+    timeline?.update(position);
     const time = formatTime(position);
     if (shownTime !== time) {
       shownTime = time;
       elapsed.textContent = time;
-      progress.setAttribute("aria-valuetext", `${time} of ${formatTime(passage.duration)}`);
     }
-    const bar = Math.min(passage.bars.length, Math.floor(position / passage.barDuration + 1e-8) + 1);
-    if (shownBar !== bar) {
-      shownBar = bar;
-      barReadout.textContent = `${String(bar).padStart(2, "0")} / ${String(passage.bars.length).padStart(2, "0")}`;
+    // Bar and beat, like a DAW's position display: 44.1 is bar 44, beat 1.
+    const { bar, beat } = describePosition(passage, position);
+    const barText = `${String(bar).padStart(2, "0")}.${beat} / ${String(passage.bars.length).padStart(2, "0")}`;
+    if (shownBar !== barText) {
+      shownBar = barText;
+      barReadout.textContent = barText;
     }
-    // The current section is the last one that has started. Before the first marker there is none.
-    let section = -1;
-    while (section + 1 < passage.sections.length && passage.sections[section + 1].startSeconds <= position + 1e-9) section++;
-    if (shownSection !== section) {
-      sectionButtons[shownSection]?.removeAttribute("aria-current");
-      sectionButtons[section]?.setAttribute("aria-current", "true");
-      sectionReadout.textContent = passage.sections[section]?.label ?? "—";
-      shownSection = section;
-    }
+    strip?.update(position);
     const note = noteAt(passage, position);
     const attack = note && player.playing && !reduceMotion.matches
       ? Math.max(0, 1 - (position - note.start) / 0.105)
@@ -187,82 +172,10 @@ function mount(passage: Passage, id: string): () => void {
     refresh();
   }
 
-  function showSectionLabel(index: number): void {
-    const { label } = passage.sections[index];
-    const button = sectionButtons[index];
-    button.title = `${label}\nDouble-click to rename`;
-    button.setAttribute("aria-label", `Jump to ${label}`);
-    button.setAttribute("aria-keyshortcuts", "F2");
-    button.querySelector(".section-marker-label")!.textContent = label;
-    if (shownSection === index) sectionReadout.textContent = label;
-  }
-
-  // Renaming edits the label in place: Enter or clicking away saves it to the library, and Escape cancels.
-  let renaming = false;
-  function startRename(index: number): void {
-    if (renaming || !library) return;
-    renaming = true;
-    const section = passage.sections[index];
-    const button = sectionButtons[index];
-    const input = document.createElement("input");
-    input.type = "text";
-    input.className = "section-rename";
-    input.value = section.label;
-    input.maxLength = maxSectionLabelLength;
-    input.spellcheck = false;
-    input.setAttribute("aria-label", `Rename ${section.label}`);
-    // Give a short section room to type, and keep the field inside the strip.
-    const room = sectionMarkers.clientWidth;
-    const width = Math.min(room, Math.max(button.offsetWidth, 160));
-    input.style.width = `${width}px`;
-    input.style.left = `${Math.min(button.offsetLeft, room - width)}px`;
-    button.classList.add("renaming");
-    sectionMarkers.append(input);
-    input.focus();
-    input.select();
-
-    let finished = false;
-    const finish = (save: boolean, refocus: boolean): void => {
-      if (finished) return;
-      finished = true;
-      const name = input.value.trim();
-      input.remove();
-      button.classList.remove("renaming");
-      if (refocus) button.focus({ preventScroll: true });
-      if (save && name && name !== section.label) void saveSectionName(index, name);
-      else renaming = false;
-    };
-    input.addEventListener("keydown", event => {
-      event.stopPropagation();
-      if (event.key === "Enter") finish(true, true);
-      else if (event.key === "Escape") finish(false, true);
-      else return;
-      event.preventDefault();
-    }, { signal });
-    input.addEventListener("blur", () => finish(true, false), { signal });
-  }
-
-  async function saveSectionName(index: number, name: string): Promise<void> {
-    const section = passage.sections[index];
-    const previous = section.label;
-    // Show the new name at once, and put the old one back if the library can't save it.
-    section.label = name;
-    showSectionLabel(index);
-    try {
-      animationId = await library!.renameSection(animationId, index, name);
-      if (signal.aborted) return;
-      status.classList.add("sr-only");
-      status.textContent = `Renamed ${previous} to ${name}.`;
-    } catch (error) {
-      console.error("Could not rename the section.", error);
-      if (signal.aborted) return;
-      section.label = previous;
-      showSectionLabel(index);
-      status.classList.remove("sr-only");
-      status.textContent = `Couldn't rename ${previous}. The library wasn't changed.`;
-    } finally {
-      renaming = false;
-    }
+  // Status messages are read out by screen readers. Problems are also shown on screen.
+  function announce(message: string, visible = false): void {
+    status.classList.toggle("sr-only", !visible);
+    status.textContent = message;
   }
 
   async function play(): Promise<void> {
@@ -337,58 +250,37 @@ function mount(passage: Passage, id: string): () => void {
     togglePlayback();
   }, { signal });
 
-  progress.addEventListener("pointerdown", event => {
-    if (event.button !== 0 || scrub) return;
-    scrub = { pointerId: event.pointerId, resume: player.playing };
-    player.pause();
-    updateTransport();
-    refresh();
-  }, { signal });
-  progress.addEventListener("input", () => {
-    seek(progress.valueAsNumber / Number(progress.max) * passage.duration);
-  }, { signal });
-  function finishScrub(event: PointerEvent): void {
-    if (!scrub || scrub.pointerId !== event.pointerId) return;
-    const { resume } = scrub;
-    scrub = undefined;
-    if (resume && player.position < passage.duration) void play();
-  }
-  window.addEventListener("pointerup", finishScrub, { signal });
-  window.addEventListener("pointercancel", finishScrub, { signal });
+  timeline = mountTimeline({
+    passage,
+    ruler,
+    playhead,
+    signal,
+    seek,
+    pause: () => {
+      const wasPlaying = player.playing;
+      player.pause();
+      updateTransport();
+      refresh();
+      return wasPlaying;
+    },
+    play: () => void play(),
+  });
 
-  const markerButtons = document.createDocumentFragment();
-  const totalTicks = passage.bars.length * passage.beatsPerBar * passage.ticksPerBeat;
-  for (const [index, section] of passage.sections.entries()) {
-    const endTick = passage.sections[index + 1]?.startTick ?? totalTicks;
-    const button = document.createElement("button");
-    button.className = "section-marker";
-    button.type = "button";
-    button.style.left = `${100 * (section.startTick / totalTicks)}%`;
-    button.style.right = `${100 * ((totalTicks - endTick) / totalTicks)}%`;
-    const label = document.createElement("span");
-    label.className = "section-marker-label";
-    button.append(label);
-
-    button.addEventListener("click", () => {
-      seek(section.startSeconds);
-      status.classList.add("sr-only");
-      status.textContent = `${section.label}, ${formatTime(section.startSeconds)}.`;
-    }, { signal });
-    button.addEventListener("dblclick", () => startRename(index), { signal });
-    button.addEventListener("keydown", event => {
-      if (event.key !== "F2") return;
-      event.preventDefault();
-      startRename(index);
-    }, { signal });
-    markerButtons.append(button);
-    sectionButtons.push(button);
-    showSectionLabel(index);
-  }
-  sectionMarkers.replaceChildren(markerButtons);
-  sectionMarkers.hidden = passage.sections.length === 0;
-  sectionReadoutGroup.hidden = passage.sections.length === 0;
-
-  progress.disabled = false;
+  strip = mountSectionStrip({
+    passage,
+    container: sectionMarkers,
+    readout: sectionReadout,
+    readoutGroup: sectionReadoutGroup,
+    signal,
+    seek: (seconds, label) => {
+      seek(seconds);
+      announce(`${label}, ${formatTime(seconds)}.`);
+    },
+    announce,
+    save: library && (async sections => {
+      animationId = await library.setSections(animationId, sections);
+    }),
+  });
   fitButton.disabled = false;
   fullButton.disabled = false;
   metronomeButton.disabled = false;

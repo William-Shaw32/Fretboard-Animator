@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { app, BrowserWindow, ipcMain, Menu, nativeTheme, protocol, session } from "electron";
 import type { IpcMainInvokeEvent } from "electron";
-import { isAnimationId, openLibrary } from "./library.cjs";
+import { isAnimationId, openLibrary, readSectionEdits } from "./library.cjs";
 import type { AnimationLibrary } from "./library.cjs";
 
 const scheme = "app";
@@ -60,12 +60,10 @@ ipcMain.handle("animation-library:read", async (event, id: unknown) => {
   return (await getLibrary()).read(id);
 });
 
-ipcMain.handle("animation-library:rename-section", async (event, id: unknown, index: unknown, label: unknown) => {
+ipcMain.handle("animation-library:set-sections", async (event, id: unknown, sections: unknown) => {
   checkLibraryCaller(event);
   if (!isAnimationId(id)) throw new Error("Invalid animation ID.");
-  if (!Number.isSafeInteger(index) || (index as number) < 0) throw new Error("Invalid section index.");
-  if (typeof label !== "string") throw new Error("A section name must be text.");
-  return (await getLibrary()).renameSection(id, index as number, label);
+  return (await getLibrary()).setSections(id, readSectionEdits(sections));
 });
 
 async function openWindow(): Promise<void> {
