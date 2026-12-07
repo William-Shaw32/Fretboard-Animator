@@ -161,10 +161,12 @@ export function compareEvidence(passage: Passage, evidence: Evidence): string[] 
       continue;
     }
     const tick = bar.startTick + offset;
-    const label = got?.label === null ? null : got && normalize(got.label);
-    if (!got || label !== want.label || got.startTick !== tick) {
-      const gotText = got ? `${JSON.stringify(got.label)} at ${describeTick(passage, got.startTick)}` : "nothing";
-      problems.push(`${want.where}: expected key ${JSON.stringify(want.label)} at ${describeTick(passage, tick)}, JSON has ${gotText}.`);
+    // Compare as the evidence writes a key: the tonic, then any mode, or "-" where it's unknown.
+    const name = (key: { tonic: string | null; mode?: string } | null): string =>
+      key?.tonic ? [key.tonic, key.mode].filter(Boolean).join(" ") : "-";
+    if (!got || name(got) !== name(want.label) || got.startTick !== tick) {
+      const gotText = got ? `"${name(got)}" at ${describeTick(passage, got.startTick)}` : "nothing";
+      problems.push(`${want.where}: expected key "${name(want.label)}" at ${describeTick(passage, tick)}, JSON has ${gotText}.`);
     }
   }
   return problems;

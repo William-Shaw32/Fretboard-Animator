@@ -40,10 +40,35 @@ interface SectionMarker {
   startSeconds: number;
 }
 
+/** The modes a researched key can name. Omitting the mode means only the tonal center is known. */
+export const keyModes = [
+  "major", "minor", "dorian", "phrygian", "lydian", "mixolydian", "locrian",
+  "phrygian dominant", "harmonic minor", "melodic minor", "blues",
+] as const;
+export type KeyMode = typeof keyModes[number];
+
+const modeNames: Record<KeyMode, string> = {
+  major: "major", minor: "minor", dorian: "Dorian", phrygian: "Phrygian", lydian: "Lydian", mixolydian: "Mixolydian",
+  locrian: "Locrian", "phrygian dominant": "Phrygian dominant", "harmonic minor": "harmonic minor",
+  "melodic minor": "melodic minor", blues: "(blues)",
+};
+
+// A letter with an optional sharp or flat, such as E, F♯, or B♭.
+const tonicPattern = /^[A-G][♯♭]?$/u;
+
 interface KeyMarker {
+  /** The tonal center, or null where it is unknown. */
+  tonic: string | null;
+  mode?: KeyMode;
+  /** The key as the player shows it, such as "E♭ major", "A Dorian", "E (blues)", or "E". Null where unknown. */
   label: string | null;
   startTick: number;
   startSeconds: number;
+}
+
+/** Names a key for display: "E♭ major", "A Dorian", "E (blues)", or just "E" when the mode is open. */
+export function keyLabel(tonic: string, mode?: KeyMode): string {
+  return mode ? `${tonic} ${modeNames[mode]}` : tonic;
 }
 
 export interface Passage extends Score {
@@ -66,6 +91,7 @@ const passageV2Keys = new Set([...passageKeys, "sections"]);
 const passageV3Keys = new Set([...sharedPassageKeys, "timeSignatures", "tempos", "sections", "keys"]);
 const tuningKeys = new Set(["name", "midi"]);
 const markerKeys = new Set(["label", "startTick"]);
+const keyMarkerKeys = new Set(["startTick", "tonic", "mode"]);
 const meterKeys = new Set(["bar", "numerator", "denominator", "beatUnit"]);
 const tempoKeys = new Set(["startTick", "bpm", "beatUnit"]);
 
@@ -121,15 +147,27 @@ function readKeyMarkers(input: Record<string, unknown>, timing: ScoreTiming): Ke
   return input.keys.map((item: unknown, index): KeyMarker => {
     const field = `keys[${index}]`;
     if (!object(item)) throw new Error(`${field} must be a key marker object.`);
-    checkKeys(item, markerKeys, field);
-    const label = item.label === null ? null : displayString(item, "label", `${field}.label`);
+    checkKeys(item, keyMarkerKeys, field);
+    const { tonic, mode } = item;
+    if (!Object.hasOwn(item, "tonic") || (tonic !== null && (typeof tonic !== "string" || !tonicPattern.test(tonic)))) {
+      throw new Error(`${field}.tonic must be a note name such as "E", "F♯", or "B♭", or null where the key is unknown.`);
+    }
+    if (Object.hasOwn(item, "mode")) {
+      if (tonic === null) throw new Error(`${field} has no tonic, so it can't have a mode.`);
+      if (!keyModes.includes(mode as KeyMode)) throw new Error(`${field}.mode must be one of: ${keyModes.join(", ")}.`);
+    }
     const { startTick } = item;
     if (!integer(startTick, 0, timing.totalTicks - 1)) {
       throw new Error(`${field}.startTick must be an integer from 0 through ${timing.totalTicks - 1}.`);
     }
     if (startTick <= previousTick) throw new Error(`${field}.startTick must be greater than the previous key's start tick.`);
     previousTick = startTick;
-    return { label, startTick, startSeconds: timing.secondsAtTick(startTick) };
+    const marker: KeyMarker = {
+      tonic, label: tonic === null ? null : keyLabel(tonic, mode as KeyMode | undefined),
+      startTick, startSeconds: timing.secondsAtTick(startTick),
+    };
+    if (mode !== undefined) marker.mode = mode as KeyMode;
+    return marker;
   });
 }
 

@@ -17,6 +17,12 @@ interface EvidenceRow {
   position: { string: number; fret: number; pitch?: string } | null;
 }
 
+/** A key named by an @key row: a tonic and an optional mode, written as in the score JSON. */
+export interface EvidenceKey {
+  tonic: string;
+  mode?: string;
+}
+
 interface EvidenceMarker<Label = string> {
   where: string;
   bar: number;
@@ -29,7 +35,7 @@ export interface Evidence {
   tempos: EvidenceTempo[];
   rows: EvidenceRow[];
   sections: EvidenceMarker[];
-  keys: EvidenceMarker<string | null>[];
+  keys: EvidenceMarker<EvidenceKey | null>[];
 }
 
 interface EvidenceMeter {
@@ -138,7 +144,7 @@ export function readEvidence(source: string): Evidence {
   const meters = [readMeter(where, 1, signature, clickBeatUnit)];
   const rows: EvidenceRow[] = [];
   const sections: EvidenceMarker[] = [];
-  const keys: EvidenceMarker<string | null>[] = [];
+  const keys: EvidenceMarker<EvidenceKey | null>[] = [];
 
   for (const { line, cols } of lines) {
     const where = `evidence line ${line}`;
@@ -172,7 +178,12 @@ export function readEvidence(source: string): Evidence {
       const name = label.join(" ");
       const position = { where, bar: readInteger(bar, `${where}: ${marker} bar`, 1), onset: readBeat(onset, where) };
       if (marker === "@section") sections.push({ ...position, label: name });
-      else keys.push({ ...position, label: name === "-" ? null : name });
+      else if (name === "-") keys.push({ ...position, label: null });
+      else {
+        // "@key 1 0 E♭ blues": the tonic, then any mode in the JSON's words. The Parser checks the names.
+        const [tonic, ...mode] = label;
+        keys.push({ ...position, label: mode.length ? { tonic, mode: mode.join(" ") } : { tonic } });
+      }
       continue;
     }
 

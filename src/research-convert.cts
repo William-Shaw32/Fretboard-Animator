@@ -65,7 +65,8 @@ export async function convertEvidence(evidenceText: string, metadataText: string
     return barStarts[bar - 1] + offset;
   }
   const sections = evidence.sections.map(({ where, bar, onset, label }) => ({ label, startTick: eventTick(where, bar, onset, "section") }));
-  const keys = evidence.keys.map(({ where, bar, onset, label }) => ({ label, startTick: eventTick(where, bar, onset, "key marker") }));
+  const keys = evidence.keys.map(({ where, bar, onset, label }) =>
+    ({ startTick: eventTick(where, bar, onset, "key marker"), tonic: label?.tonic ?? null, ...(label?.mode ? { mode: label.mode } : {}) }));
   const timeSignatures = evidence.meters.map(({ bar, numerator, denominator, beatUnit }) => ({ bar, numerator, denominator, beatUnit }));
   // The score grammar requires decimal BPM notation, even where JSON.stringify would use an exponent.
   const tempos = evidence.tempos.map(({ where, bar, onset, bpmText, beatUnit }) =>

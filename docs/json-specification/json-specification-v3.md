@@ -2,7 +2,7 @@
 
 Version 3
 
-Version 3 records written time signatures, explicit tempo markings, and optional researched key labels. It uses the [v1 grammar, tuning, and note tuples](json-specification-v1.md) and the [v2 section marker objects](json-specification-v2.md). The player and library also accept v1 and v2. Those versions retain their original playback and have no written time signature or beat-unit label.
+Version 3 records written time signatures, explicit tempo markings, and optional researched keys. It uses the [v1 grammar, tuning, and note tuples](json-specification-v1.md) and the [v2 section marker objects](json-specification-v2.md). The player and library also accept v1 and v2. Those versions retain their original playback and have no written time signature or beat-unit label.
 
 ## Passage object
 
@@ -44,9 +44,17 @@ The 300 BPM limit covers playable music in the stated beat unit. To encode a fas
 
 ### Key marker
 
-Each entry MUST contain exactly `startTick` and `label`. `startTick` is an unsigned safe integer from the start of the animation, with `0 <= startTick < totalTicks`. `label` is a display string such as `"A Dorian"`, `"A (blues)"`, or `"A"`. Use `null` to clear a previously established key for an interval whose tonal center is unknown.
+Each entry MUST contain `startTick` and `tonic`, and MAY contain `mode`. Any other key is invalid.
 
-The player displays the last marker at or before the playhead. Before the first marker or after a `null` marker, it shows no key. Markers are read-only in the player and affect only the display. Notes, timing, and sections retain their meanings. Earlier v3 files still load. App builds released before this optional field was added reject v3 files containing `keys`.
+| Key | Value |
+| --- | --- |
+| `startTick` | Unsigned safe integer from the start of the animation, with `0 <= startTick < totalTicks`. |
+| `tonic` | The tonal center as a note name: a capital letter `A` to `G`, optionally followed by one `♯` (U+266F) or `♭` (U+266D), such as `"E"`, `"F♯"`, or `"B♭"`. Use the sounding pitch. `null` clears a previously established key where the tonal center is unknown. |
+| `mode` | Optional. One of `"major"`, `"minor"`, `"dorian"`, `"phrygian"`, `"lydian"`, `"mixolydian"`, `"locrian"`, `"phrygian dominant"`, `"harmonic minor"`, `"melodic minor"`, or `"blues"`, spelled exactly. Omit it when the evidence supports the tonal center and leaves the mode open. A marker whose `tonic` is `null` MUST NOT have a `mode`. |
+
+Use `"blues"` for a major or dominant blues and `"minor"` for a minor blues.
+
+The player builds the displayed text from these fields: `{ "tonic": "E♭", "mode": "major" }` shows `E♭ major`, `"dorian"` shows `A Dorian`, `"blues"` shows `E (blues)`, and a marker without a mode shows the tonic alone. It displays the last marker at or before the playhead. Before the first marker or after a marker whose `tonic` is `null`, it shows no key. Markers are read-only in the player and affect only the display. Notes, timing, and sections retain their meanings. Earlier v3 files still load. App builds released before this optional field was added reject v3 files containing `keys`.
 
 ## Tick positions and playback time
 
@@ -98,13 +106,13 @@ Encode swing and shuffle in the note onsets and durations. On a 12-tick beat, a 
     { "label": "New meter", "startTick": 12 }
   ],
   "keys": [
-    { "label": "E minor", "startTick": 0 },
-    { "label": "A Dorian", "startTick": 12 }
+    { "startTick": 0, "tonic": "E", "mode": "minor" },
+    { "startTick": 12, "tonic": "A", "mode": "dorian" }
   ]
 }
 ```
 
-The first measure takes 3 seconds. Its note starts at 0.5 seconds, sustains through the tempo change at 1 second, and ends at 2 seconds. The second measure has 6 ticks and two dotted-quarter clicks at 3 and 4.5 seconds. The active tempo is still 60 quarter notes per minute. The second section seeks to 3 seconds, where the displayed key changes. Playback ends at 6 seconds.
+The first measure takes 3 seconds. Its note starts at 0.5 seconds, sustains through the tempo change at 1 second, and ends at 2 seconds. The second measure has 6 ticks and two dotted-quarter clicks at 3 and 4.5 seconds. The active tempo is still 60 quarter notes per minute. The second section seeks to 3 seconds, where the displayed key changes from `E minor` to `A Dorian`. Playback ends at 6 seconds.
 
 ## Invalid examples
 
@@ -120,7 +128,9 @@ Apply each change separately to the valid example.
 | Spell a BPM as `6e1`. | BPM requires decimal notation. |
 | Set the second tempo's `bpm` to `300.5`. | A BPM may be at most `300`. |
 | Move the second key marker to tick `0`. | Two key markers cannot share a tick. |
-| Set a key label to `" "`. | A string label must be nonblank. |
+| Set the first key's `tonic` to `"Eb"`. | A flat is spelled `♭`. |
+| Set the second key's `mode` to `"Dorian"`. | Modes are spelled in lowercase. |
+| Set the second key's `tonic` to `null`. | A marker without a tonic cannot have a mode. |
 | Put a note at `[5, 2, 2, 3]` in bar 2. | That note ends beyond the end of its six-tick bar. |
 
 The shared [Parser](../../src/renderer/score.ts) validates this format for import, library storage, and playback.
