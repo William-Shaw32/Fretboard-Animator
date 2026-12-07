@@ -32,7 +32,7 @@ Before starting each step, open and reread its section.
 4. [Read notation and tab carefully](#4-read-notation-and-tab-carefully). Every bar must add up.
 5. [Write a bar-by-bar evidence table](#5-write-a-bar-by-bar-evidence-table) with a column for each source.
 6. [Synthesize the sources](#6-resolve-disagreements-between-sources) field by field, and decide anything still open by best judgment.
-7. [Convert the evidence to v1 JSON](#7-convert-the-evidence-to-v1-json). Compare tricky rhythms with the [worked checks](#8-worked-rhythm-checks).
+7. [Convert the evidence to score JSON](#7-convert-the-evidence-to-score-json). Compare tricky rhythms with the [worked checks](#8-worked-rhythm-checks).
 8. [Verify](#9-verify-source-to-json-and-json-to-playback): run the evidence check, reread the source, and read the timeline.
 9. Before saving, scan the [problems to anticipate](#11-problems-to-anticipate), then reread the [rules](#rules-for-every-animation) and confirm each one is met. If one can't be met, decide how to proceed and state it in the report.
 10. [Save, replace, and report](#10-save-replace-and-report).
@@ -182,7 +182,7 @@ Read one bar at a time, and apply these checks to every bar.
 - **Note values.** A whole note is an open notehead without a stem, and a half note is an open notehead with a stem. Filled noteheads are quarters or shorter. Each flag or beam halves the value: one for an eighth, two for a sixteenth. Beamed notes have no flags. A dot adds half the note's value.
 - **Tuplets.** A 3 over three eighths fits them into one beat, so each lasts a third of a beat.
 - **Ties.** A tie joins two notes of the same pitch into one attack. Tab often shows the tied note in parentheses, such as `9 (9)`. A curved line between different pitches is a slur, hammer-on, or pull-off, not a tie.
-- **Grace notes.** Small notes before a main note take no written time. Record them, and see [section 7](#7-convert-the-evidence-to-v1-json) for how to encode them.
+- **Grace notes.** Small notes before a main note take no written time. Record them, and see [section 7](#7-convert-the-evidence-to-score-json) for how to encode them.
 - **Techniques.** Record slides, hammer-ons, pull-offs, bends, ghost or dead notes (`x`), and staccato dots. A staccato note sounds shorter than its written value.
 - **Repeats and reused figures.** Follow repeat signs, first and second endings, D.S. and coda signs, multi-measure rests, and instructions such as "w/ Bass Fig. 1". An edition may write one figure for passes the player varied.
 - **Sounding pitch.** Bass and guitar sound an octave below the written note. A bass's open E is written as E2, on the first ledger line below the bass staff, and sounds E1 (MIDI 28). Record the sounding pitch, which is the open string's MIDI note plus the fret.
@@ -250,9 +250,17 @@ When the evidence resolves a difference, record the chosen reading and its reaso
 
 The two Ramble On editions agreed on all 16 onsets and differed in two places. For the notes on beat 1 of bars 1–3, the official edition writes eighths followed by two eighth rests, and Bonedo writes quarters followed by an eighth rest. The animation follows the official edition's more detailed reading. At the end of bar 2, the official edition has a C♯ that Bonedo writes only in the verse. The official edition appears to write the verse as a repeat of the intro figure, so a verse note may have ended up in its intro. Bonedo notates the intro separately without the C♯, and a pitch tab agrees, so the animation leaves it out. A second file with the C♯ was kept, and the user was told where to listen.
 
-## 7. Convert the evidence to v1 JSON
+## 7. Convert the evidence to score JSON
 
-For [section markers](#research-song-section-markers), use [v2](json-specification-v2.md). The note encoding below applies to both versions.
+After resolving the musical decisions, put the score metadata in a separate UTF-8 JSON object. Use `title`, `artist`, `instrument`, `section`, `fretCount`, and `tuning` as defined in the [specification](json-specification-v1.md), with `performer` and `recordingRange` when known. The metadata `section` labels the library entry. The evidence file's `@section` rows identify positions within playback.
+
+Build first with `npm.cmd run build` if `dist/` is missing or out of date. Run the converter with a fresh output path under `.verify/`.
+
+```powershell
+npm.cmd run --silent research:convert -- .verify\research-song\evidence.txt .verify\research-song\metadata.json .verify\research-song\candidate.json
+```
+
+The converter derives the tempo, beats per bar, smallest exact tick grid, notes, and section positions from the evidence. It writes [v2](json-specification-v2.md) when the evidence contains `@section` rows and v1 otherwise. It validates the score and checks its match with the evidence before writing. It reports incomplete bars, an out-of-range grid, and other encoding problems without writing a candidate. Resolve the musical reading or document a supported approximation before trying again. Continue with the source audit and timeline review in [section 9](#9-verify-source-to-json-and-json-to-playback).
 
 **Choose the tempo beat first.** A dotted-quarter pulse in 6/8 has two beats per full measure. At dotted-quarter = 80, use `beatsPerBar: 2` and `bpm: 80`. There are three eighths per counted beat, so three ticks per beat can represent eighth-note divisions. One bar lasts 1.5 seconds. Check beat-unit conversions and half- or double-tempo readings against both barlines and subdivisions.
 
@@ -365,7 +373,7 @@ Not all of these have happened yet. Check each one that could apply.
 
 **Rhythm and meter**
 
-- **Swing or shuffle.** Straight eighths under a "Swing" or "Shuffle" marking are played long-short. Encode the performed rhythm as described in [section 7](#7-convert-the-evidence-to-v1-json).
+- **Swing or shuffle.** Straight eighths under a "Swing" or "Shuffle" marking are played long-short. Encode the performed rhythm as described in [section 7](#7-convert-the-evidence-to-score-json).
 - **Half time and double time.** A score may be written at half or double the tempo you would tap. Check the seconds per bar against a landmark.
 - **Tempo drift.** Recordings made without a click track speed up and slow down, but v1 has one tempo. Use the score's marking, and tell the user that the animation may drift from the record.
 - **Changes within the passage.** v1 has one tempo and one meter. Free-time intros, fermatas, ritardandos, and meter changes need separate animations or a disclosed simplification.

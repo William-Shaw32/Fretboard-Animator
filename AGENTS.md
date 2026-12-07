@@ -40,10 +40,14 @@ The user studies these animations to learn how great players play, so every note
 - Before researching any song or passage, read the whole Research Guide and the [Research Error Log](docs/research-error-log.md).
 - Keep referring back to the guide throughout the research. Before starting each step of its quick procedure, reread that step's section. Don't work from memory of the guide.
 - Before saving, go through the guide's rules for every animation again, one by one, and confirm each is met.
-- Don't ask the user to review sheet music, tabs, or candidate readings. Resolve conflicts with your best judgment, save the animation, and disclose each judgment call in the report.
+- Don't ask the user to review sheet music, tabs, or candidate readings. Resolve conflicts with your best judgment and disclose each judgment call in the report. Save when the user asks for an animation or a correction.
 - When the user finds a research error, add it to the log.
 
 ## Animation requests in chat
+
+For every submitted form or request to create or fully redo a Fretboard Animator animation, read and follow the [`create-animation` skill](.agents/skills/create-animation/SKILL.md) before starting work. This applies to `$create-animation` and ordinary requests such as “do the bass line from the first verse through the chorus.” Use the song and passage details already in the conversation when the user refers to them. If the skill was not loaded automatically, open its file directly.
+
+For a request to review a saved animation or correct a specific part of it, read and follow the [`review-animation` skill](.agents/skills/review-animation/SKILL.md). This applies to `$review-animation` and ordinary requests such as “check the bass around 0:42” when the conversation refers to a saved entry. A review alone reports findings. Replace the saved entry when the user asks for a correction.
 
 In this project, a request to open the form, interface, or animation request form means the [saved animation request form](docs/animation-request-form.html) unless the user names a different form. Match the intent in ordinary language. For example, “bring up the form,” “show me the form,” “open the animation form,” “pull up the interface,” and “let me fill out an animation request” all work.
 
