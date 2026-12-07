@@ -1,8 +1,10 @@
 import { PassagePlayer } from "./audio.js";
+import { EditHistory, type HistoryStep } from "./edit-history.js";
 import { FretboardView, type FretboardMode } from "./fretboard.js";
 import { mountLibrary } from "./library-view.js";
 import { noteAt, readPassageJson, type Passage, type TimedNote } from "./score.js";
 import { mountSectionStrip, type SectionStrip } from "./section-strip.js";
+import { formatBpm, mountTempoField } from "./tempo-field.js";
 import { describeTick, meterLabel, mountTimeline, type Timeline } from "./timeline.js";
 
 function required<T extends HTMLElement>(id: string): T {
@@ -24,6 +26,9 @@ const playerFretCount = 20;
 let metronomeOn = false;
 // The whole neck until the player picks "Fit to animation".
 let viewMode: FretboardMode = "full";
+// Undo for the open animation's edits. It survives the reload after a tempo change, and starts empty for each
+// animation opened from the library.
+let history = new EditHistory();
 
 // Standard four-string bass, shown on the empty neck before an animation is opened.
 const emptyTuning = [
@@ -60,8 +65,11 @@ function mountEmpty(): () => void {
   const fitButton = required<HTMLButtonElement>("fit-button");
   const fullButton = required<HTMLButtonElement>("full-button");
   const metronomeButton = required<HTMLButtonElement>("metronome-button");
+  const tempoInput = required<HTMLInputElement>("tempo-field");
   const status = required("transport-status");
   const listeners = new AbortController();
+  tempoInput.value = "";
+  tempoInput.disabled = true;
   const view = new FretboardView(canvas, { strings: emptyTuning, fretCount: playerFretCount, usedFrets: [], playerFrets: playerFretCount });
   view.setMode("full");
   player.dataset.empty = "";
@@ -102,6 +110,11 @@ function formatTime(seconds: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
+// Animations longer than this show their audio loading on the Play button. Shorter ones render too fast to see.
+const progressAfterSeconds = 60;
+// How long the loading ring takes to sweep to full once the audio is ready. Matches its transition in the CSS.
+const loadingFinishMs = 160;
+
 const tempoBeatNames: Readonly<Record<string, string>> = {
   "1/1": "whole note",
   "1/2": "half note",
@@ -113,7 +126,14 @@ const tempoBeatNames: Readonly<Record<string, string>> = {
   "3/16": "dotted eighth",
 };
 
-function mount(passage: Passage, id: string): () => void {
+/** Where to pick up after a tempo change reloads the animation, and what to announce. */
+interface Resume {
+  tick: number;
+  play: boolean;
+  message: string;
+}
+
+function mount(passage: Passage, id: string, resume?: Resume): () => void {
   let animationId = id;
   const canvas = required<HTMLCanvasElement>("fretboard");
   const playButton = required<HTMLButtonElement>("play-button");
@@ -131,6 +151,7 @@ function mount(passage: Passage, id: string): () => void {
   const fitButton = required<HTMLButtonElement>("fit-button");
   const fullButton = required<HTMLButtonElement>("full-button");
   const metronomeButton = required<HTMLButtonElement>("metronome-button");
+  const tempoInput = required<HTMLInputElement>("tempo-field");
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const listeners = new AbortController();
   const { signal } = listeners;
@@ -201,9 +222,11 @@ function mount(passage: Passage, id: string): () => void {
       barReadout.textContent = barText;
     }
     const { bpm, beatUnit } = timing.bpmAtTick(tick);
+    tempoField.show(bpm);
+    // The tempo field shows the BPM. Name its beat when it isn't the usual quarter note.
     const namedTempoUnit = beatUnit && (beatUnit !== "1/4" || beatUnit !== measure.beatUnit);
-    const tempoUnit = namedTempoUnit ? ` (${tempoBeatNames[beatUnit] ?? `${beatUnit} note`})` : "";
-    const detail = [instrument, meterLabel(measure), `${bpm} BPM${tempoUnit}`].filter(Boolean).join(" · ");
+    const tempoUnit = namedTempoUnit ? `tempo in ${tempoBeatNames[beatUnit] ?? `${beatUnit} note`}s` : "";
+    const detail = [instrument, meterLabel(measure), tempoUnit].filter(Boolean).join(" · ");
     if (pieceDetail.textContent !== detail) pieceDetail.textContent = detail;
     strip?.update(position);
     const note = noteAt(passage, position);
@@ -262,11 +285,27 @@ function mount(passage: Passage, id: string): () => void {
     status.textContent = message;
   }
 
+  function showLoading(fraction: number): void {
+    playButton.toggleAttribute("data-loading", true);
+    playButton.setAttribute("aria-busy", "true");
+    playButton.style.setProperty("--progress", fraction.toFixed(3));
+  }
+
   async function play(): Promise<void> {
     if (starting) return;
     starting = true;
     updateTransport();
     try {
+      // A longer animation shows a ring on the Play button that fills as its audio renders, then plays.
+      if (player.needsRender && passage.duration > progressAfterSeconds) {
+        showLoading(0);
+        await player.prepare(showLoading);
+        if (signal.aborted) return;
+        showLoading(1);
+        // Let the ring finish its sweep before the button turns to Pause.
+        await new Promise(resolve => setTimeout(resolve, loadingFinishMs));
+        if (signal.aborted) return;
+      }
       await player.play();
       if (!signal.aborted && player.playing) {
         status.classList.add("sr-only");
@@ -280,6 +319,9 @@ function mount(passage: Passage, id: string): () => void {
       }
     } finally {
       starting = false;
+      playButton.removeAttribute("data-loading");
+      playButton.removeAttribute("aria-busy");
+      playButton.style.removeProperty("--progress");
       if (!signal.aborted) {
         updateTransport();
         refresh();
@@ -313,6 +355,46 @@ function mount(passage: Passage, id: string): () => void {
     fitButton.setAttribute("aria-pressed", String(mode === "fit"));
     fullButton.setAttribute("aria-pressed", String(mode === "full"));
   }
+
+  /**
+   * Saves a new BPM for one tempo, then reloads the animation so the audio, ruler, and sections follow it,
+   * picking up at the same bar and beat. Undo and redo save the earlier BPM the same way.
+   */
+  async function setTempo(startTick: number, bpm: number, step: HistoryStep): Promise<void> {
+    const previous = timing.tempos.find(tempo => tempo.startTick === startTick)?.bpm;
+    if (!library || previous === undefined || history.busy) {
+      if (step !== "edit") history.failed({ kind: "tempo", startTick, bpm }, step);
+      if (previous !== undefined) tempoField.show(previous);
+      return;
+    }
+    history.busy = true;
+    try {
+      const saved = await library.setTempo(animationId, startTick, bpm);
+      if (signal.aborted) return;
+      history.saved({ kind: "tempo", startTick, bpm: previous }, step);
+      const message = step === "edit" ? `Tempo set to ${formatBpm(bpm)} BPM.`
+        : step === "undo" ? `Undid the tempo change. ${formatBpm(bpm)} BPM.` : `Redid the tempo change. ${formatBpm(bpm)} BPM.`;
+      reopen(saved.json, saved.id, { tick: timing.tickAtSeconds(player.position), play: player.playing, message });
+    } catch (error) {
+      console.error("Could not save the tempo.", error);
+      if (signal.aborted) return;
+      history.failed({ kind: "tempo", startTick, bpm }, step);
+      tempoField.show(previous);
+      announce("Couldn't save the tempo. The library wasn't changed.", true);
+    } finally {
+      history.busy = false;
+    }
+  }
+
+  const tempoField = mountTempoField({
+    input: tempoInput,
+    signal,
+    announce,
+    commit: library && (bpm => {
+      const { startTick } = timing.bpmAtTick(timing.tickAtSeconds(player.position));
+      void setTempo(startTick, bpm, "edit");
+    }),
+  });
 
   playButton.addEventListener("click", togglePlayback, { signal });
   replayButton.addEventListener("click", () => {
@@ -365,13 +447,37 @@ function mount(passage: Passage, id: string): () => void {
     save: library && (async sections => {
       animationId = await library.setSections(animationId, sections);
     }),
+    history,
   });
+
+  // Ctrl+Z and Ctrl+Y undo and redo the last edit, whether to the sections or the tempo.
+  if (library) {
+    document.addEventListener("keydown", event => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      const target = event.target instanceof HTMLElement ? event.target : undefined;
+      if (target?.closest("input:not([type=range]), textarea, [contenteditable]")) return;
+      const key = event.key.toLowerCase();
+      if (key !== "z" && key !== "y") return;
+      event.preventDefault();
+      if (history.busy) return;
+      const step = key === "y" || event.shiftKey ? "redo" : "undo";
+      const edit = (step === "redo" ? history.redo : history.undo).pop();
+      if (!edit) announce(step === "redo" ? "Nothing to redo." : "Nothing to undo.");
+      else if (edit.kind === "sections") void strip?.restore(edit.sections, step);
+      else void setTempo(edit.startTick, edit.bpm, step);
+    }, { signal });
+  }
   fitButton.disabled = false;
   fullButton.disabled = false;
   metronomeButton.disabled = false;
   showMetronome(metronomeButton);
   setView(viewMode);
   updateTransport();
+  if (resume) {
+    player.seek(timing.secondsAtTick(Math.min(resume.tick, timing.totalTicks)));
+    announce(resume.message);
+    if (resume.play) void play();
+  }
   refresh();
   return () => {
     listeners.abort();
@@ -382,9 +488,16 @@ function mount(passage: Passage, id: string): () => void {
 }
 
 let unmountPlayer: (() => void) | undefined = mountEmpty();
-const library = mountLibrary((json, id) => {
+
+/** Mounts a saved score in place of whatever is open. */
+function reopen(json: string, id: string, resume?: Resume): void {
   const passage = readPassageJson(json);
   const previousPlayer = unmountPlayer;
-  unmountPlayer = mount(passage, id);
+  unmountPlayer = mount(passage, id, resume);
   previousPlayer?.();
+}
+
+const library = mountLibrary((json, id) => {
+  history = new EditHistory();
+  reopen(json, id);
 });

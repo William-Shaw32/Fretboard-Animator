@@ -16,7 +16,8 @@ export interface MetronomeClick {
   downbeat: boolean;
 }
 
-const maxAudioBufferBytes = 128 * 1024 * 1024;
+// 512 MiB per buffer holds about 46 minutes at 48 kHz, which renders in a few seconds.
+const maxAudioBufferBytes = 512 * 1024 * 1024;
 const clickSeconds = 0.045;
 
 function createPassageBuffer(context: BaseAudioContext, passage: Passage): AudioBuffer {
@@ -59,25 +60,99 @@ function renderClicks(context: BaseAudioContext, passage: Passage): AudioBuffer 
   return buffer;
 }
 
-function renderAudio(context: BaseAudioContext, passage: Passage): AudioBuffer {
-  const rate = context.sampleRate;
-  const buffer = createPassageBuffer(context, passage);
-  const samples = buffer.getChannelData(0);
-  for (const note of passage.notes) {
+// Below this envelope level a note is inaudible (about -120 dB), so the rest of it is written as silence.
+const silentLevel = 1e-6;
+// How often the running oscillator and envelopes are recomputed exactly, so rounding can't build up.
+const resyncSamples = 1024;
+
+/**
+ * Writes the synthesized notes into the samples. Each note is a decaying fundamental with three faster-decaying
+ * harmonics, a 5 ms attack, and a 23 ms release, and replaces whatever an earlier note left in its span.
+ *
+ * Calling `Math.sin` and `Math.exp` for every sample made a five-minute song take seconds to render. Instead the
+ * oscillator turns by a fixed rotation each sample, the harmonics come from the fundamental's sine by
+ * multiple-angle identities, and each envelope shrinks by a fixed factor. Every 1024 samples they are recomputed
+ * exactly, which keeps the result within about a millionth of the direct formula.
+ */
+export function writeNotes(
+  samples: Float32Array, rate: number, notes: Passage["notes"], from = 0, to = notes.length,
+): void {
+  const attackSamples = rate * 0.005;
+  const releaseSamples = rate * 0.023;
+  // Per-sample decay factors for the fundamental and the 2nd, 3rd, and 5th harmonics.
+  const decay1 = Math.exp(-3.7 / rate);
+  const decay2 = Math.exp(-7 / rate);
+  const decay3 = Math.exp(-12 / rate);
+  const decay5 = Math.exp(-25 / rate);
+  for (let index = from; index < to; index++) {
+    const note = notes[index];
     const first = Math.round(note.start * rate);
     const last = Math.min(samples.length, Math.round(note.end * rate));
-    const angularFrequency = 2 * Math.PI * note.frequency;
+    const step = 2 * Math.PI * note.frequency / rate;
+    const cosStep = Math.cos(step);
+    const sinStep = Math.sin(step);
     const accent = note.downbeat ? 0.47 : 0.37;
+    let sin = 0;
+    let cos = 1;
+    let level1 = 0.72;
+    let level2 = 0.36;
+    let level3 = 0.2;
+    let level5 = 0.1;
     for (let sample = first; sample < last; sample++) {
-      const time = (sample - first) / rate;
-      const phase = angularFrequency * time;
-      const attack = Math.min(1, time / 0.005);
-      const release = Math.min(1, (last - sample) / (rate * 0.023));
-      const fundamental = Math.sin(phase) * 0.72 * Math.exp(-3.7 * time);
-      const harmonics = Math.sin(2 * phase) * 0.36 * Math.exp(-7 * time)
-        + Math.sin(3 * phase) * 0.2 * Math.exp(-12 * time)
-        + Math.sin(5 * phase) * 0.10 * Math.exp(-25 * time);
-      samples[sample] = accent * attack * release * (fundamental + harmonics);
+      const elapsed = sample - first;
+      if (elapsed % resyncSamples === 0 && elapsed > 0) {
+        const time = elapsed / rate;
+        sin = Math.sin(step * elapsed);
+        cos = Math.cos(step * elapsed);
+        level1 = 0.72 * Math.exp(-3.7 * time);
+        level2 = 0.36 * Math.exp(-7 * time);
+        level3 = 0.2 * Math.exp(-12 * time);
+        level5 = 0.1 * Math.exp(-25 * time);
+      }
+      // The harmonics start smaller and fade faster, so the fundamental's level bounds the whole note.
+      if (level1 < silentLevel) {
+        samples.fill(0, sample, last);
+        break;
+      }
+      const square = sin * sin;
+      const sin2 = 2 * sin * cos;
+      const sin3 = sin * (3 - 4 * square);
+      const sin5 = sin * (5 - 20 * square + 16 * square * square);
+      const attack = Math.min(1, elapsed / attackSamples);
+      const release = Math.min(1, (last - sample) / releaseSamples);
+      samples[sample] = accent * attack * release * (sin * level1 + sin2 * level2 + sin3 * level3 + sin5 * level5);
+      const nextSin = sin * cosStep + cos * sinStep;
+      cos = cos * cosStep - sin * sinStep;
+      sin = nextSin;
+      level1 *= decay1;
+      level2 *= decay2;
+      level3 *= decay3;
+      level5 *= decay5;
+    }
+  }
+}
+
+// Rendering works in slices this long, then lets the page draw, so a progress display stays smooth.
+const renderSliceMs = 8;
+
+/** Renders the notes a slice at a time, reporting progress. Returns nothing if `cancelled` says to stop. */
+async function renderAudio(
+  context: BaseAudioContext, passage: Passage, onProgress: (fraction: number) => void, cancelled: () => boolean,
+): Promise<AudioBuffer | undefined> {
+  const buffer = createPassageBuffer(context, passage);
+  const samples = buffer.getChannelData(0);
+  const { notes, duration } = passage;
+  let index = 0;
+  while (index < notes.length) {
+    const sliceEnd = performance.now() + renderSliceMs;
+    do {
+      writeNotes(samples, buffer.sampleRate, notes, index, index + 1);
+      index++;
+    } while (index < notes.length && performance.now() < sliceEnd);
+    if (index < notes.length) {
+      onProgress(notes[index].start / duration);
+      await new Promise(resolve => setTimeout(resolve));
+      if (cancelled()) return undefined;
     }
   }
   return buffer;
@@ -91,11 +166,37 @@ export class PassagePlayer {
   private pausedAt = 0;
   private playRequest = 0;
   private metronome = false;
+  private rendering?: Promise<void>;
+  private disposed = false;
 
   constructor(private readonly passage: Passage, private readonly onFinish: () => void) {}
 
   get playing(): boolean {
     return this.voice !== undefined;
+  }
+
+  /** Whether the next play has to render audio first, which can take a moment for a long animation. */
+  get needsRender(): boolean {
+    return !this.buffer || (this.metronome && !this.clickBuffer);
+  }
+
+  /**
+   * Renders the audio ahead of playing, reporting progress from 0 to 1 while the page stays responsive. Playing
+   * renders anything still missing itself, so this is only needed to show progress.
+   */
+  prepare(onProgress: (fraction: number) => void = () => {}): Promise<void> {
+    if (!this.needsRender) return Promise.resolve();
+    return this.rendering ??= this.render(onProgress).finally(() => { this.rendering = undefined; });
+  }
+
+  private async render(onProgress: (fraction: number) => void): Promise<void> {
+    const context = this.context ??= new AudioContext();
+    if (!this.buffer) {
+      const buffer = await renderAudio(context, this.passage, onProgress, () => this.disposed);
+      if (!buffer) return;
+      this.buffer = buffer;
+    }
+    if (this.metronome && !this.disposed) this.clickBuffer ??= renderClicks(context, this.passage);
   }
 
   get position(): number {
@@ -112,7 +213,8 @@ export class PassagePlayer {
     if (request !== this.playRequest) return;
     if (context.state !== "running") throw new Error("The audio device is unavailable.");
     if (this.pausedAt >= this.passage.duration) this.pausedAt = 0;
-    this.buffer ??= renderAudio(context, this.passage);
+    await this.prepare();
+    if (request !== this.playRequest || this.disposed || !this.buffer) return;
     this.startVoice(context, this.buffer);
   }
 
@@ -148,6 +250,7 @@ export class PassagePlayer {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.pause();
     const context = this.context;
     this.context = undefined;

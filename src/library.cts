@@ -37,6 +37,11 @@ export interface AnimationLibrary {
    * keeping its place in the list, under the ID of its new content. Returns the entry's new summary.
    */
   setSections(id: string, sections: readonly SectionEdit[]): AnimationSummary;
+  /**
+   * Sets the BPM of the tempo that starts at `startTick`, the same way: only that number's text changes, and the
+   * entry keeps its place in the list under its new ID. Older formats have one tempo, at tick 0.
+   */
+  setTempo(id: string, startTick: number, bpm: number): AnimationSummary;
   close(): void;
 }
 
@@ -58,6 +63,25 @@ export function readSectionEdits(value: unknown): SectionEdit[] {
     if (!Number.isSafeInteger(startTick) || (startTick as number) < 0) throw new Error(`Section ${index + 1} has an invalid start.`);
     return { label: name, startTick: startTick as number };
   });
+}
+
+// Edits in the app stop at the fastest tempo version 3 allows (maxV3Bpm in score.ts), for every format version.
+export const maxBpm = 300;
+// Edits in the app also stop at a floor, so a drag can't run a song down to a near standstill.
+export const minEditedBpm = 20;
+
+/**
+ * Checks a tempo edit sent by the player and returns the BPM's text. Edits stay from 20 to 300 BPM and keep at
+ * most two decimal places, so 81.4 stays 81.4 and dragging never leaves a long fraction behind.
+ */
+export function readTempoEdit(startTick: unknown, bpm: unknown): { startTick: number; bpm: string } {
+  if (!Number.isSafeInteger(startTick) || (startTick as number) < 0) throw new Error("The tempo change has an invalid start.");
+  if (typeof bpm !== "number" || !Number.isFinite(bpm) || bpm < minEditedBpm || bpm > maxBpm) {
+    throw new Error(`The tempo must be between ${minEditedBpm} and ${maxBpm} BPM.`);
+  }
+  const rounded = Math.round(bpm * 100) / 100;
+  if (Math.abs(rounded - bpm) > 1e-9) throw new Error("The tempo can have at most two decimal places.");
+  return { startTick: startTick as number, bpm: String(rounded) };
 }
 
 /** Writes sections one marker per line, indented to match the line that holds the `sections` key. */
@@ -91,41 +115,65 @@ export async function openLibrary(): Promise<AnimationLibrary> {
     const row = database.prepare("SELECT score_json FROM animations WHERE id = ?").get(id);
     return (row?.score_json as string | undefined) ?? null;
   };
+  /**
+   * Replaces one value's text in a saved score, so the notes and the rest of the stored score keep their original
+   * text. The Parser checks the edited score, which replaces the entry in place under the ID of its new content.
+   */
+  const rewrite = (
+    id: string,
+    edit: (text: string, spans: Map<string, [number, number]>, score: unknown) => [[number, number], string],
+  ): AnimationSummary => {
+    database.exec("BEGIN IMMEDIATE");
+    try {
+      const text = read(id);
+      if (text === null) throw new Error("The animation was not found.");
+      const spans = new Map<string, [number, number]>();
+      const score = decodeScoreJson(text, spans);
+      const [span, replacement] = edit(text, spans, score);
+      const edited = prepareAnimation(text.slice(0, span[0]) + replacement + text.slice(span[1]), readPassageJson);
+      const { id: newId } = edited.summary;
+      if (newId !== id) {
+        if (database.prepare("SELECT 1 FROM animations WHERE id = ?").get(newId)) {
+          // The edited score is already in the library, so the old entry is now a duplicate.
+          database.prepare("DELETE FROM animations WHERE id = ?").run(id);
+        } else {
+          database.prepare("UPDATE animations SET id = ?, score_json = ?, summary = ? WHERE id = ?")
+            .run(newId, edited.text, JSON.stringify(edited.summary), id);
+        }
+      }
+      database.exec("COMMIT");
+      return edited.summary;
+    } catch (error) {
+      if (database.isTransaction) database.exec("ROLLBACK");
+      throw error;
+    }
+  };
   return {
     list: () => database.prepare("SELECT summary FROM animations ORDER BY sequence DESC").all()
       .map((row) => JSON.parse(row.summary as string) as AnimationSummary),
     read,
     setSections: (id, edits) => {
       const sections = readSectionEdits(edits);
-      database.exec("BEGIN IMMEDIATE");
-      try {
-        const text = read(id);
-        if (text === null) throw new Error("The animation was not found.");
-        const spans = new Map<string, [number, number]>();
-        decodeScoreJson(text, spans);
+      return rewrite(id, (text, spans) => {
         const span = spans.get(`Animation["sections"]`);
         if (!span) throw new Error("The animation has no sections to edit.");
-        // Replace only the sections array, so the notes and the rest of the stored score keep their original text.
         const lineStart = text.lastIndexOf("\n", span[0]) + 1;
         const indent = /^[\t ]*/.exec(text.slice(lineStart, span[0]))![0];
-        const edited = text.slice(0, span[0]) + formatSections(sections, indent) + text.slice(span[1]);
-        const renamed = prepareAnimation(edited, readPassageJson);
-        const { id: newId } = renamed.summary;
-        if (newId !== id) {
-          if (database.prepare("SELECT 1 FROM animations WHERE id = ?").get(newId)) {
-            // The renamed score is already in the library, so the old entry is now a duplicate.
-            database.prepare("DELETE FROM animations WHERE id = ?").run(id);
-          } else {
-            database.prepare("UPDATE animations SET id = ?, score_json = ?, summary = ? WHERE id = ?")
-              .run(newId, renamed.text, JSON.stringify(renamed.summary), id);
-          }
-        }
-        database.exec("COMMIT");
-        return renamed.summary;
-      } catch (error) {
-        if (database.isTransaction) database.exec("ROLLBACK");
-        throw error;
-      }
+        return [span, formatSections(sections, indent)];
+      });
+    },
+    setTempo: (id, tick, value) => {
+      const { startTick, bpm } = readTempoEdit(tick, value);
+      return rewrite(id, (_text, spans, score) => {
+        // Version 3 lists its tempos. Older formats have a single top-level bpm, which starts at tick 0.
+        const tempos = (score as { tempos?: { startTick: number }[] }).tempos;
+        const path = tempos
+          ? `Animation["tempos"][${tempos.findIndex(tempo => tempo.startTick === startTick)}]["bpm"]`
+          : startTick === 0 ? `Animation["bpm"]` : "";
+        const span = spans.get(path);
+        if (!span) throw new Error("The animation has no tempo starting there.");
+        return [span, bpm];
+      });
     },
     close: () => database.close(),
   };

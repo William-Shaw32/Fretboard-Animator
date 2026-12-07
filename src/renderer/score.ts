@@ -138,6 +138,9 @@ function readBpm(value: unknown, field: string): number {
   return value;
 }
 
+/** The fastest tempo a v3 score may state, in its own beat unit. */
+export const maxV3Bpm = 300;
+
 function readTempos(value: unknown): ScoreTempo[] {
   if (!Array.isArray(value) || value.length === 0) throw new Error("tempos must contain at least the starting tempo.");
   let previousTick = -1;
@@ -151,7 +154,9 @@ function readTempos(value: unknown): ScoreTempo[] {
     if (startTick <= previousTick) throw new Error(`${field}.startTick must be greater than the previous tempo's start tick.`);
     readBeatUnit(beatUnit, `${field}.beatUnit`);
     previousTick = startTick;
-    return { startTick, bpm: readBpm(item.bpm, `${field}.bpm`), beatUnit: beatUnit as string };
+    const bpm = readBpm(item.bpm, `${field}.bpm`);
+    if (bpm > maxV3Bpm) throw new Error(`${field}.bpm must be at most ${maxV3Bpm}. Count a faster pulse in a longer beatUnit.`);
+    return { startTick, bpm, beatUnit: beatUnit as string };
   });
 }
 

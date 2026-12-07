@@ -20,7 +20,13 @@ A format version is a promise about both **which files are valid** and **what a 
 | --- | --- |
 | Clarify prose, fix a spelling error, or add an example that demonstrates an existing rule | Keep the version. Check affected examples against the existing contract. |
 | Correct the implementation so that it follows an existing rule | Keep the version. Add a regression case for the discrepancy and check existing files that may have relied on it. |
-| Change the valid file grammar, a field's meaning, units, indexing, default, layout, or playback semantics | Define a new `schemaVersion` before producers emit the change. Adding a key to a closed object shape is a grammar change. |
+| Change the valid file grammar, a field's meaning, units, indexing, default, layout, or playback semantics | Ask the user whether to update the current version in place or define a new `schemaVersion` (see below). Adding a key to a closed object shape is a grammar change. |
+
+### Ask the user before changing what a version accepts or means
+
+Before changing which files a version accepts or what they mean, ask the user whether to update the current version in place or define a new version. Don't decide this yourself, and don't change the specification or the Parser until the user answers. In the question, describe the change, which saved animations and fixtures it affects, and what each option would involve.
+
+The user wants new versions only for major changes, such as a new musical feature or a change to how existing scores are interpreted. Expect smaller changes, such as tightening a bound that no saved animation exceeds, to update the current version in place. When updating in place, check every saved animation in the library and every fixture against the new rule first, and report any that would stop loading.
 
 For a new version, state how the app recognizes it, what each supported version accepts, and how unrecognized or missing versions fail. Keep older valid files loadable with their original interpretation. When tightening checks exposes older files that relied on permissive handling, establish how those files will be handled before changing the importer. Treat repair or conversion as a separate, explicit operation with a preserved original and a defined outcome for values that cannot be converted faithfully.
 

@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { app, BrowserWindow, ipcMain, Menu, nativeTheme, protocol, session } from "electron";
 import type { IpcMainInvokeEvent } from "electron";
-import { isAnimationId, openLibrary, readSectionEdits } from "./library.cjs";
+import { isAnimationId, openLibrary, readSectionEdits, readTempoEdit } from "./library.cjs";
 import type { AnimationLibrary } from "./library.cjs";
 
 const scheme = "app";
@@ -64,6 +64,13 @@ ipcMain.handle("animation-library:set-sections", async (event, id: unknown, sect
   checkLibraryCaller(event);
   if (!isAnimationId(id)) throw new Error("Invalid animation ID.");
   return (await getLibrary()).setSections(id, readSectionEdits(sections));
+});
+
+ipcMain.handle("animation-library:set-tempo", async (event, id: unknown, startTick: unknown, bpm: unknown) => {
+  checkLibraryCaller(event);
+  if (!isAnimationId(id)) throw new Error("Invalid animation ID.");
+  readTempoEdit(startTick, bpm);
+  return (await getLibrary()).setTempo(id, startTick as number, bpm as number);
 });
 
 async function openWindow(): Promise<void> {

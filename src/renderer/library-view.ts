@@ -7,6 +7,7 @@ interface AnimationLibrary {
   list(): Promise<AnimationSummary[]>;
   read(id: string): Promise<string | null>;
   setSections(id: string, sections: SectionEdit[]): Promise<AnimationSummary>;
+  setTempo(id: string, startTick: number, bpm: number): Promise<AnimationSummary>;
 }
 
 export interface SectionEdit {
@@ -17,6 +18,8 @@ export interface SectionEdit {
 export interface LibraryControls {
   /** Saves an animation's edited sections and returns its new ID. The open animation stays open. */
   setSections(id: string, sections: SectionEdit[]): Promise<string>;
+  /** Saves the BPM of the tempo starting at `startTick` and returns the animation's new ID and score, to reload it. */
+  setTempo(id: string, startTick: number, bpm: number): Promise<{ id: string; json: string }>;
 }
 
 declare global {
@@ -331,19 +334,26 @@ export function mountLibrary(openAnimation: (json: string, id: string) => void):
   };
 
   window.addEventListener("focus", () => void refresh());
+
+  /** An edited score has a new ID. Keep it selected without reopening it, then show the new list. */
+  function keepSelected(id: string, newId: string): string {
+    if (selectedId === id) {
+      selectedId = newId;
+      // A refresh may already have drawn the new list while the edit was saving.
+      buttons.get(newId)?.setAttribute("aria-current", "true");
+    }
+    void refresh();
+    return newId;
+  }
   void refresh();
 
   return {
-    setSections: async (id, sections) => {
-      const { id: newId } = await api.setSections(id, sections);
-      // The edited score has a new ID. Keep it selected without reopening it, then show the new list.
-      if (selectedId === id) {
-        selectedId = newId;
-        // A refresh may already have drawn the new list while the rename was saving.
-        buttons.get(newId)?.setAttribute("aria-current", "true");
-      }
-      void refresh();
-      return newId;
+    setSections: async (id, sections) => keepSelected(id, (await api.setSections(id, sections)).id),
+    setTempo: async (id, startTick, bpm) => {
+      const newId = keepSelected(id, (await api.setTempo(id, startTick, bpm)).id);
+      const json = await api.read(newId);
+      if (json === null) throw new Error("The edited animation could not be read back.");
+      return { id: newId, json };
     },
   };
 }

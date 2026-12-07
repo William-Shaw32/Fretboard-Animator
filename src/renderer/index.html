@@ -76,13 +76,20 @@
             <div class="transport-bottom">
               <div class="transport-controls">
                 <button id="play-button" class="play-button" type="button" disabled>
-                  <svg data-play-icon viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-                    <path d="M6.3 3.7a.8.8 0 0 0-1.25.67v11.26a.8.8 0 0 0 1.25.67l8.66-5.63a.8.8 0 0 0 0-1.34L6.3 3.7Z" fill="currentColor"/>
-                  </svg>
-                  <svg data-pause-icon viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" hidden>
-                    <rect x="5.05" y="4" width="3.45" height="12" rx=".7" fill="currentColor"/>
-                    <rect x="11.5" y="4" width="3.45" height="12" rx=".7" fill="currentColor"/>
-                  </svg>
+                  <span class="play-icons">
+                    <svg data-play-icon viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+                      <path d="M6.3 3.7a.8.8 0 0 0-1.25.67v11.26a.8.8 0 0 0 1.25.67l8.66-5.63a.8.8 0 0 0 0-1.34L6.3 3.7Z" fill="currentColor"/>
+                    </svg>
+                    <svg data-pause-icon viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" hidden>
+                      <rect x="5.05" y="4" width="3.45" height="12" rx=".7" fill="currentColor"/>
+                      <rect x="11.5" y="4" width="3.45" height="12" rx=".7" fill="currentColor"/>
+                    </svg>
+                    <svg class="loading-icon" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+                      <circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-opacity=".16" stroke-width="1.8"/>
+                      <circle class="loading-fill" cx="10" cy="10" r="6.5" pathLength="100" transform="rotate(-90 10 10)"
+                        fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                    </svg>
+                  </span>
                   <span id="play-label">Play</span>
                 </button>
                 <button id="replay-button" class="restart-button" type="button" aria-label="Restart playback" title="Restart playback" disabled>
@@ -100,6 +107,15 @@
                 </button>
               </div>
               <dl class="playback-readouts">
+                <div class="readout-group tempo-readout">
+                  <dt><label for="tempo-field">Tempo</label></dt>
+                  <dd>
+                    <input id="tempo-field" class="tempo-field" type="text" role="spinbutton" inputmode="decimal"
+                      autocomplete="off" spellcheck="false" maxlength="10" disabled
+                      title="Drag up or down to change the tempo (Shift for tenths), or click to type it.">
+                    <span class="tempo-unit" aria-hidden="true">BPM</span>
+                  </dd>
+                </div>
                 <div id="section-readout-group" class="readout-group section-readout" hidden>
                   <dt>Section</dt>
                   <dd id="section-readout">—</dd>

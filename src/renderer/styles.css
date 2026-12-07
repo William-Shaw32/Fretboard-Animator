@@ -538,6 +538,24 @@ h1, h2, p, dl, dd { margin: 0; }
 
 .play-button:hover { background: #fff; }
 
+/* The play, pause, and loading icons share one spot. */
+.play-icons { display: grid; }
+.play-icons > svg { grid-area: 1 / 1; }
+.play-icons > svg[hidden] { display: none; }
+.loading-icon { opacity: 0; }
+
+/* While a long animation's audio renders, a ring in place of the play icon fills clockwise from the top. */
+.play-button[data-loading]:disabled { opacity: 1; cursor: progress; }
+.play-button[data-loading] .loading-icon { opacity: 1; }
+.play-button[data-loading] [data-play-icon] { opacity: 0; }
+
+.loading-fill {
+  stroke-dasharray: 100;
+  stroke-dashoffset: calc(100 - var(--progress, 0) * 100);
+  /* Glides between progress updates. The renderer waits this long for the last sweep (loadingFinishMs). */
+  transition: stroke-dashoffset 160ms linear;
+}
+
 .restart-button {
   width: 42px;
   border: 1px solid #414141;
@@ -630,6 +648,49 @@ h1, h2, p, dl, dd { margin: 0; }
 }
 
 #bar-readout { white-space: nowrap; }
+
+.tempo-readout dt label { cursor: inherit; }
+
+.tempo-readout dd {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+/* Reads as plain text like the other readouts, and shows it can be dragged or typed into on hover and focus. */
+.tempo-field {
+  /* As wide as its text, so the unit sits right after the number. */
+  field-sizing: content;
+  min-width: 2ch;
+  margin: -1px -4px;
+  padding: 1px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.tempo-field:read-only, .tempo-field:disabled { cursor: default; }
+.tempo-field:not(:read-only, :disabled):hover, .tempo-field.dragging { background: #232323; }
+
+.tempo-field:focus {
+  outline: 1px solid #5c5c5c;
+  background: #1b1b1b;
+  cursor: text;
+}
+
+.tempo-field:focus:not(:focus-visible) { outline-color: #444; }
+
+.tempo-unit {
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 500;
+}
 
 .section-readout[hidden] { display: none; }
 

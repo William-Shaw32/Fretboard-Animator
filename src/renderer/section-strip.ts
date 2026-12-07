@@ -1,3 +1,4 @@
+import type { EditHistory, HistoryStep } from "./edit-history.js";
 import type { SectionEdit } from "./library-view.js";
 import type { Passage } from "./score.js";
 import { snapTick } from "./timeline.js";
@@ -15,6 +16,8 @@ export interface SectionStripOptions {
   announce(message: string, visible?: boolean): void;
   /** Saves edited sections to the library. Missing when the library is unavailable, which makes the strip read-only. */
   save?(sections: SectionEdit[]): Promise<void>;
+  /** The open animation's undo history, shared with tempo edits. */
+  history: EditHistory;
 }
 
 /**
@@ -39,24 +42,24 @@ export function shortenLabel(name: string, fits: (text: string) => boolean): str
 export interface SectionStrip {
   /** Highlights the section under the playhead and names it in the readout. */
   update(position: number): void;
+  /** Puts back sections from the undo history. */
+  restore(sections: SectionEdit[], step: "undo" | "redo"): Promise<void>;
 }
 
 /**
  * The strip of song sections under the scrubber. Sections cover the song with no gaps: each runs from its start to
  * the next section's start. Click to jump, double-click to rename, right-click for Rename, Split at playhead, and Delete, drag a boundary to
- * move it (snapping to bars, or beats with Shift), and Ctrl+Z / Ctrl+Y to undo and redo. Every edit saves at once.
+ * move it (snapping to bars, or beats with Shift). Every edit saves at once, and goes in the shared undo history.
  */
 export function mountSectionStrip(options: SectionStripOptions): SectionStrip {
   const { passage, container, readout, readoutGroup, signal } = options;
   const { timing } = passage;
   const editable = Boolean(options.save);
-  const undoStack: SectionEdit[][] = [];
-  const redoStack: SectionEdit[][] = [];
+  const { history } = options;
   let buttons: HTMLButtonElement[] = [];
   let boundaries: HTMLElement[] = [];
   let shown = -2;
   let lastPosition = 0;
-  let busy = false;
   let closeMenu: (() => void) | undefined;
   const measure = document.createElement("canvas").getContext("2d")!;
 
@@ -160,34 +163,32 @@ export function mountSectionStrip(options: SectionStripOptions): SectionStrip {
   }
 
   /** Shows the edit at once, saves it, and puts the old sections back if the library can't save it. */
-  async function commit(next: SectionEdit[], message: string, history: "edit" | "undo" | "redo" = "edit"): Promise<void> {
-    if (busy || !options.save) return;
-    busy = true;
+  async function commit(next: SectionEdit[], message: string, step: HistoryStep = "edit"): Promise<void> {
+    if (history.busy || !options.save) {
+      if (step !== "edit") history.failed({ kind: "sections", sections: next }, step);
+      return;
+    }
+    history.busy = true;
     const previous = edits();
     setSections(next);
     try {
       await options.save(next);
       if (signal.aborted) return;
-      if (history === "undo") redoStack.push(previous);
-      else {
-        undoStack.push(previous);
-        if (history === "edit") redoStack.length = 0;
-      }
+      history.saved({ kind: "sections", sections: previous }, step);
       options.announce(message);
     } catch (error) {
       console.error("Could not save the sections.", error);
       if (signal.aborted) return;
-      if (history === "undo") undoStack.push(next);
-      if (history === "redo") redoStack.push(next);
+      history.failed({ kind: "sections", sections: next }, step);
       setSections(previous);
       options.announce("Couldn't save the change to the sections. The library wasn't changed.", true);
     } finally {
-      busy = false;
+      history.busy = false;
     }
   }
 
   function startRename(index: number, original = passage.sections[index].label): void {
-    if (busy || !editable) return;
+    if (history.busy || !editable) return;
     closeMenu?.();
     const section = passage.sections[index];
     const button = buttons[index];
@@ -264,7 +265,7 @@ export function mountSectionStrip(options: SectionStripOptions): SectionStrip {
 
   function openMenu(index: number, x: number, y: number): void {
     closeMenu?.();
-    if (busy) return;
+    if (history.busy) return;
     const section = passage.sections[index];
     const menu = document.createElement("div");
     menu.className = "section-menu";
@@ -338,7 +339,7 @@ export function mountSectionStrip(options: SectionStripOptions): SectionStrip {
     handle.className = "section-boundary";
     handle.title = "Drag to move this boundary. Hold Shift to snap to beats.";
     handle.addEventListener("pointerdown", event => {
-      if (event.button !== 0 || busy) return;
+      if (event.button !== 0 || history.busy) return;
       event.preventDefault();
       closeMenu?.();
       handle.setPointerCapture(event.pointerId);
@@ -381,29 +382,12 @@ export function mountSectionStrip(options: SectionStripOptions): SectionStrip {
     return handle;
   }
 
-  if (editable) {
-    document.addEventListener("keydown", event => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
-      const target = event.target instanceof HTMLElement ? event.target : undefined;
-      if (target?.closest("input:not([type=range]), textarea, [contenteditable]")) return;
-      const key = event.key.toLowerCase();
-      const redo = key === "y" || (key === "z" && event.shiftKey);
-      if (key !== "z" && key !== "y") return;
-      event.preventDefault();
-      if (busy) return;
-      const stack = redo ? redoStack : undoStack;
-      const sections = stack.pop();
-      if (!sections) {
-        options.announce(redo ? "Nothing to redo." : "Nothing to undo.");
-        return;
-      }
-      void commit(sections, redo ? "Redid the section change." : "Undid the section change.", redo ? "redo" : "undo");
-    }, { signal });
-  }
-
   const resize = new ResizeObserver(() => buttons.forEach((_, index) => fitLabel(index)));
   resize.observe(container);
   signal.addEventListener("abort", () => resize.disconnect());
   draw();
-  return { update };
+  return {
+    update,
+    restore: (sections, step) => commit(sections, step === "redo" ? "Redid the section change." : "Undid the section change.", step),
+  };
 }

@@ -1,0 +1,167 @@
+// Matches the library's limits for an edit (minEditedBpm and maxBpm in library.cts).
+export const minBpm = 20;
+export const maxBpm = 300;
+
+// Pixels of vertical drag per step, and how long arrow-key nudges wait before saving as one edit.
+const dragPixelsPerStep = 4;
+const nudgeSaveDelayMs = 600;
+
+const round = (bpm: number): number => Math.round(bpm * 100) / 100;
+const clamp = (bpm: number): number => Math.min(maxBpm, Math.max(minBpm, bpm));
+
+/** "126" for a whole number and "81.4" for a fraction, never "126.00". */
+export function formatBpm(bpm: number): string {
+  return String(round(bpm));
+}
+
+/**
+ * Moves a BPM by whole steps (tenths when fine), landing on the step grid: from 81.4, one step up is 82 and one
+ * down is 81, so dragging or nudging always reaches round numbers.
+ */
+export function stepBpm(bpm: number, steps: number, fine = false): number {
+  if (steps === 0) return bpm;
+  const size = fine ? 0.1 : 1;
+  const units = bpm / size;
+  const base = steps > 0 ? Math.floor(units + 1e-9) : Math.ceil(units - 1e-9);
+  return clamp(round((base + steps) * size));
+}
+
+/** Reads a typed BPM such as "82", "81.4", or "120 bpm", rounded to two decimals. Undefined if out of range. */
+export function parseBpm(text: string): number | undefined {
+  const match = /^\s*(\d+(?:\.\d*)?|\.\d+)\s*(?:bpm)?\s*$/i.exec(text);
+  if (!match) return undefined;
+  const bpm = round(Number(match[1]));
+  return bpm >= minBpm && bpm <= maxBpm ? bpm : undefined;
+}
+
+export interface TempoFieldOptions {
+  input: HTMLInputElement;
+  signal: AbortSignal;
+  announce(message: string, visible?: boolean): void;
+  /** Saves a new BPM for the tempo shown. Missing when the library is unavailable, which makes the field read-only. */
+  commit?(bpm: number): void;
+}
+
+export interface TempoField {
+  /** Shows the tempo under the playhead, unless the player is in the middle of changing it. */
+  show(bpm: number): void;
+}
+
+/**
+ * The tempo readout, which works like a DAW's tempo field: drag up or down to change it (tenths with Shift), click
+ * to type a value, and use the arrow keys to nudge it (Page Up and Page Down for 10). Enter or leaving the field
+ * saves what was typed, and Escape puts the tempo back.
+ */
+export function mountTempoField(options: TempoFieldOptions): TempoField {
+  const { input, signal } = options;
+  const editable = Boolean(options.commit);
+  let shown = 0;
+  let editing = false;
+  let drag: { pointerId: number; startY: number; start: number; moved: boolean } | undefined;
+  let nudgeTimer = 0;
+
+  input.disabled = false;
+  input.readOnly = !editable;
+  input.setAttribute("aria-valuemin", String(minBpm));
+  input.setAttribute("aria-valuemax", String(maxBpm));
+
+  function display(bpm: number): void {
+    const text = formatBpm(bpm);
+    if (input.value === text) return;
+    input.value = text;
+    input.setAttribute("aria-valuenow", text);
+    input.setAttribute("aria-valuetext", `${text} BPM`);
+  }
+
+  // Called every frame while playing, so it only touches the page when the text changes.
+  function show(bpm: number): void {
+    shown = bpm;
+    if (!editing && !drag) display(bpm);
+  }
+
+  function save(bpm: number | undefined): void {
+    window.clearTimeout(nudgeTimer);
+    editing = false;
+    if (bpm === undefined) {
+      display(shown);
+      options.announce(`Enter a tempo from ${minBpm} to ${maxBpm} BPM.`, true);
+      return;
+    }
+    display(bpm);
+    if (bpm !== shown) options.commit?.(bpm);
+  }
+
+  function nudge(steps: number, fine: boolean): void {
+    const current = parseBpm(input.value) ?? shown;
+    editing = true;
+    display(stepBpm(current, steps, fine));
+    window.clearTimeout(nudgeTimer);
+    nudgeTimer = window.setTimeout(() => save(parseBpm(input.value)), nudgeSaveDelayMs);
+  }
+
+  if (editable) {
+    input.addEventListener("pointerdown", event => {
+      // Once the field is focused for typing, a click places the caret as usual.
+      if (event.button !== 0 || document.activeElement === input) return;
+      event.preventDefault();
+      input.setPointerCapture(event.pointerId);
+      drag = { pointerId: event.pointerId, startY: event.clientY, start: shown, moved: false };
+      input.classList.add("dragging");
+    }, { signal });
+
+    input.addEventListener("pointermove", event => {
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      const distance = drag.startY - event.clientY;
+      if (!drag.moved && Math.abs(distance) < 3) return;
+      drag.moved = true;
+      display(stepBpm(drag.start, Math.round(distance / dragPixelsPerStep), event.shiftKey));
+    }, { signal });
+
+    const endDrag = (event: PointerEvent): void => {
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      const { moved } = drag;
+      drag = undefined;
+      input.classList.remove("dragging");
+      if (event.type === "pointercancel") display(shown);
+      else if (moved) save(parseBpm(input.value));
+      else {
+        // A click without a drag opens the field for typing.
+        input.focus();
+        input.select();
+      }
+    };
+    input.addEventListener("pointerup", endDrag, { signal });
+    input.addEventListener("pointercancel", endDrag, { signal });
+
+    input.addEventListener("input", () => {
+      window.clearTimeout(nudgeTimer);
+      editing = true;
+    }, { signal });
+
+    input.addEventListener("keydown", event => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const steps = { ArrowUp: 1, ArrowDown: -1, PageUp: 10, PageDown: -10 }[event.key];
+      if (steps !== undefined) {
+        event.preventDefault();
+        nudge(steps, event.shiftKey && Math.abs(steps) === 1);
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        save(parseBpm(input.value));
+        input.select();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        window.clearTimeout(nudgeTimer);
+        editing = false;
+        display(shown);
+        input.blur();
+      }
+    }, { signal });
+
+    input.addEventListener("blur", () => {
+      if (editing) save(parseBpm(input.value));
+    }, { signal });
+  }
+
+  signal.addEventListener("abort", () => window.clearTimeout(nudgeTimer));
+  return { show };
+}

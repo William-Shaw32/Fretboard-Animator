@@ -34,10 +34,12 @@ Each entry MUST contain exactly these three keys.
 | Key | Value |
 | --- | --- |
 | `startTick` | Unsigned safe integer from the start of the passage, with `0 <= startTick < totalTicks`. The first entry MUST start at tick `0`. A later change may start within a bar. |
-| `bpm` | Finite positive JSON number written in decimal notation without an exponent. |
+| `bpm` | Finite positive JSON number written in decimal notation without an exponent, with `bpm <= 300`. |
 | `beatUnit` | Fraction of a whole note counted by `bpm`. This can differ from the metronome beat unit. |
 
 A tempo entry takes effect at its `startTick` and applies until the next entry. A meter change keeps the active tempo and its beat unit unless the score also specifies a new tempo. Encode explicit tempo changes that matter to the passage. Tempo entries describe steps. Each BPM applies at a constant rate up to the next entry.
+
+The 300 BPM limit covers playable music in the stated beat unit. To encode a faster pulse, count it in a longer beat unit, such as 160 quarter notes per minute instead of 320 eighths.
 
 ## Tick positions and playback time
 
@@ -105,6 +107,7 @@ Apply each change separately to the valid example.
 | Move the first tempo to tick `1`. | An initial tempo is required at tick zero. |
 | Move the last tempo to tick `18`. | The endpoint is outside the valid tempo range. |
 | Spell a BPM as `6e1`. | BPM requires decimal notation. |
+| Set the second tempo's `bpm` to `300.5`. | A BPM may be at most `300`. |
 | Put a note at `[5, 2, 2, 3]` in bar 2. | That note ends beyond the end of its six-tick bar. |
 
 The shared [Parser](../../src/renderer/score.ts) validates this format for import, library storage, and playback.
