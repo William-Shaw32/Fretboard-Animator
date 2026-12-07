@@ -515,7 +515,7 @@ h1, h2, p, dl, dd { margin: 0; }
   flex: 0 0 auto;
 }
 
-.play-button, .restart-button {
+.play-button, .start-button {
   height: 42px;
   display: inline-flex;
   align-items: center;
@@ -556,7 +556,7 @@ h1, h2, p, dl, dd { margin: 0; }
   transition: stroke-dashoffset 160ms linear;
 }
 
-.restart-button {
+.start-button {
   width: 42px;
   border: 1px solid #414141;
   color: #e4e4e4;
@@ -564,7 +564,7 @@ h1, h2, p, dl, dd { margin: 0; }
   box-shadow: 0 1px 0 #ffffff0a inset;
 }
 
-.restart-button:hover {
+.start-button:hover {
   background: #353535;
   border-color: #575757;
 }
@@ -683,7 +683,7 @@ h1, h2, p, dl, dd { margin: 0; }
   font-size: 12.5px;
 }
 
-.play-button:active, .restart-button:active, .metronome-button:active { transform: translateY(1px); }
+.play-button:active, .start-button:active, .metronome-button:active { transform: translateY(1px); }
 
 .playback-readouts {
   display: flex;

@@ -178,7 +178,7 @@ function mount(passage: Passage, id: string, resume?: Resume): () => void {
   let animationId = id;
   const canvas = required<HTMLCanvasElement>("fretboard");
   const playButton = required<HTMLButtonElement>("play-button");
-  const replayButton = required<HTMLButtonElement>("replay-button");
+  const startButton = required<HTMLButtonElement>("start-button");
   const ruler = required("ruler");
   const playhead = required("playhead");
   const sectionMarkers = required("section-markers");
@@ -284,7 +284,7 @@ function mount(passage: Passage, id: string, resume?: Resume): () => void {
 
   function updateTransport(): void {
     playButton.disabled = starting;
-    replayButton.disabled = starting;
+    startButton.disabled = starting;
     playLabel.textContent = player.playing ? "Pause" : "Play";
     playButton.setAttribute("aria-label", player.playing ? "Pause" : "Play");
     playButton.querySelector("[data-play-icon]")?.toggleAttribute("hidden", player.playing);
@@ -528,9 +528,10 @@ function mount(passage: Passage, id: string, resume?: Resume): () => void {
   });
 
   playButton.addEventListener("click", togglePlayback, { signal });
-  replayButton.addEventListener("click", () => {
-    player.seek(0);
-    void play();
+  // Like a DAW's Go to Start: the playhead moves to the start and keeps playing, or stays stopped.
+  startButton.addEventListener("click", () => {
+    seek(0);
+    announce("Start of the song.");
   }, { signal });
   fitButton.addEventListener("click", () => setView("fit"), { signal });
   fullButton.addEventListener("click", () => setView("full"), { signal });
