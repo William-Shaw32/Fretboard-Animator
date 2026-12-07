@@ -19,6 +19,8 @@ Use `<bar> <offset> <length> <string> <fret> [<pitch>]` for each attack. Use `- 
 
 Use `@section <bar> <offset> <label>` for each section marker in playback order. Its offset is also in the click unit for that bar. For example, `@section 5 1/2 Guitar Solo` starts the section half a click beat into bar 5.
 
+Use `@key <bar> <offset> <label>` for the opening key and each supported change, with the same bar and click-beat offset. `@key 1 0 A (blues)` labels the opening. The label continues until the next key marker. Use `-` as the label to clear it when a later tonal center is unknown. Omit key rows when the evidence supports no label.
+
 ```text
 # A 4/4 bar followed by a 6/8 bar
 @tempo 120 1/4 4/4

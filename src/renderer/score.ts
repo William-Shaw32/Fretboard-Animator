@@ -40,6 +40,12 @@ interface SectionMarker {
   startSeconds: number;
 }
 
+interface KeyMarker {
+  label: string | null;
+  startTick: number;
+  startSeconds: number;
+}
+
 export interface Passage extends Score {
   schemaVersion: 1 | 2 | 3;
   timing: ScoreTiming;
@@ -47,6 +53,7 @@ export interface Passage extends Score {
   duration: number;
   notes: TimedNote[];
   sections: SectionMarker[];
+  keys: KeyMarker[];
 }
 
 const pitchNames = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
@@ -56,9 +63,9 @@ const sharedPassageKeys = [
 ];
 const passageKeys = new Set([...sharedPassageKeys, "bpm", "beatsPerBar"]);
 const passageV2Keys = new Set([...passageKeys, "sections"]);
-const passageV3Keys = new Set([...sharedPassageKeys, "timeSignatures", "tempos", "sections"]);
+const passageV3Keys = new Set([...sharedPassageKeys, "timeSignatures", "tempos", "sections", "keys"]);
 const tuningKeys = new Set(["name", "midi"]);
-const sectionKeys = new Set(["label", "startTick"]);
+const markerKeys = new Set(["label", "startTick"]);
 const meterKeys = new Set(["bar", "numerator", "denominator", "beatUnit"]);
 const tempoKeys = new Set(["startTick", "bpm", "beatUnit"]);
 
@@ -92,7 +99,7 @@ function readSections(input: Record<string, unknown>, timing: ScoreTiming): Sect
   return input.sections.map((item: unknown, index): SectionMarker => {
     const field = `sections[${index}]`;
     if (!object(item)) throw new Error(`${field} must be a section marker object.`);
-    checkKeys(item, sectionKeys, field);
+    checkKeys(item, markerKeys, field);
     const label = displayString(item, "label", `${field}.label`);
     const { startTick } = item;
     if (!Object.hasOwn(item, "startTick") || !integer(startTick, 0, timing.totalTicks - 1)) {
@@ -101,6 +108,26 @@ function readSections(input: Record<string, unknown>, timing: ScoreTiming): Sect
     if (startTick <= previousTick) {
       throw new Error(`${field}.startTick must be greater than the previous section's start tick.`);
     }
+    previousTick = startTick;
+    return { label, startTick, startSeconds: timing.secondsAtTick(startTick) };
+  });
+}
+
+function readKeyMarkers(input: Record<string, unknown>, timing: ScoreTiming): KeyMarker[] {
+  if (!Object.hasOwn(input, "keys")) return [];
+  if (!Array.isArray(input.keys)) throw new Error("keys must be an array of key markers.");
+
+  let previousTick = -1;
+  return input.keys.map((item: unknown, index): KeyMarker => {
+    const field = `keys[${index}]`;
+    if (!object(item)) throw new Error(`${field} must be a key marker object.`);
+    checkKeys(item, markerKeys, field);
+    const label = item.label === null ? null : displayString(item, "label", `${field}.label`);
+    const { startTick } = item;
+    if (!integer(startTick, 0, timing.totalTicks - 1)) {
+      throw new Error(`${field}.startTick must be an integer from 0 through ${timing.totalTicks - 1}.`);
+    }
+    if (startTick <= previousTick) throw new Error(`${field}.startTick must be greater than the previous key's start tick.`);
     previousTick = startTick;
     return { label, startTick, startSeconds: timing.secondsAtTick(startTick) };
   });
@@ -234,6 +261,7 @@ export function readPassage(input: unknown): Passage {
 
   const measures = bars.map(readBar);
   const sections = readSections(input, timing);
+  const keys = readKeyMarkers(input, timing);
   const notes = measures.flatMap((bar, index) => bar.map(([onset, length, string, fret]) => {
     const midi = tuning[string].midi + fret;
     const startTick = timing.bars[index].startTick + onset;
@@ -252,7 +280,20 @@ export function readPassage(input: unknown): Passage {
   const { beatsPerBar, endSeconds: barDuration } = timing.bars[0];
   const { bpm } = timing.tempos[0];
   return { schemaVersion, title, artist, performer, instrument, section, recordingRange, fretCount, tuning, bpm,
-    beatsPerBar, ticksPerBeat, bars: measures, barDuration, duration, timing, notes, sections };
+    beatsPerBar, ticksPerBeat, bars: measures, barDuration, duration, timing, notes, sections, keys };
+}
+
+/** Returns the researched label in force at the playhead, including when playback stops at the end. */
+export function keyAt(passage: Passage, position: number): string | undefined {
+  const { keys } = passage;
+  let start = 0;
+  let end = keys.length;
+  while (start < end) {
+    const index = Math.floor((start + end) / 2);
+    if (keys[index].startSeconds <= position) start = index + 1;
+    else end = index;
+  }
+  return keys[start - 1]?.label ?? undefined;
 }
 
 export function noteAt(passage: Passage, position: number): TimedNote | undefined {

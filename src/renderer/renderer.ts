@@ -7,7 +7,7 @@ import { mountLibrary, type TempoEdit } from "./library-view.js";
 import {
   loadMetronomeSettings, maxAccentEvery, readClickAccent, readClickSpacing, saveMetronomeSettings,
 } from "./metronome-settings.js";
-import { noteAt, readPassageJson, type Passage, type TimedNote } from "./score.js";
+import { keyAt, noteAt, readPassageJson, type Passage, type TimedNote } from "./score.js";
 import { mountSectionStrip, type SectionStrip } from "./section-strip.js";
 import { formatBpm, mountTempoField } from "./tempo-field.js";
 import { describeTick, meterLabel, mountTimeline, type Timeline } from "./timeline.js";
@@ -189,6 +189,7 @@ function mount(passage: Passage, id: string, resume?: Resume): () => void {
   const sectionReadoutGroup = required("section-readout-group");
   const pieceDetail = required("piece-detail");
   const meterReadout = required("meter-readout");
+  const keyReadout = required("key-readout");
   const status = required("transport-status");
   const fitButton = required<HTMLButtonElement>("fit-button");
   const fullButton = required<HTMLButtonElement>("full-button");
@@ -316,6 +317,8 @@ function mount(passage: Passage, id: string, resume?: Resume): () => void {
     // Older formats don't record the written time signature.
     const meter = meterLabel(measure) || "—";
     if (meterReadout.textContent !== meter) meterReadout.textContent = meter;
+    const key = keyAt(passage, position) ?? "—";
+    if (keyReadout.textContent !== key) keyReadout.textContent = key;
     const detail = [instrument, tempoUnit].filter(Boolean).join(" · ");
     if (pieceDetail.textContent !== detail) pieceDetail.textContent = detail;
     strip?.update(position);

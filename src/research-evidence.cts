@@ -17,18 +17,19 @@ interface EvidenceRow {
   position: { string: number; fret: number; pitch?: string } | null;
 }
 
-interface EvidenceSection {
+interface EvidenceMarker<Label = string> {
   where: string;
   bar: number;
   onset: EvidenceBeat;
-  label: string;
+  label: Label;
 }
 
 export interface Evidence {
   meters: EvidenceMeter[];
   tempos: EvidenceTempo[];
   rows: EvidenceRow[];
-  sections: EvidenceSection[];
+  sections: EvidenceMarker[];
+  keys: EvidenceMarker<string | null>[];
 }
 
 interface EvidenceMeter {
@@ -136,7 +137,8 @@ export function readEvidence(source: string): Evidence {
   const tempos = [readTempo(where, 1, readBeat("0", where), bpmText, tempoBeatUnit)];
   const meters = [readMeter(where, 1, signature, clickBeatUnit)];
   const rows: EvidenceRow[] = [];
-  const sections: EvidenceSection[] = [];
+  const sections: EvidenceMarker[] = [];
+  const keys: EvidenceMarker<string | null>[] = [];
 
   for (const { line, cols } of lines) {
     const where = `evidence line ${line}`;
@@ -163,10 +165,14 @@ export function readEvidence(source: string): Evidence {
       tempos.push(readTempo(where, bar, onset, bpmText, beatUnit));
       continue;
     }
-    if (cols[0] === "@section") {
+    const marker = cols[0];
+    if (marker === "@section" || marker === "@key") {
       const [, bar, onset, ...label] = cols;
-      if (!bar || !onset || !label.length) throw new Error(`${where}: @section needs a bar, an offset in beats, and a label.`);
-      sections.push({ where, bar: readInteger(bar, `${where}: section bar`, 1), onset: readBeat(onset, where), label: label.join(" ") });
+      if (!bar || !onset || !label.length) throw new Error(`${where}: ${marker} needs a bar, an offset in beats, and a label.`);
+      const name = label.join(" ");
+      const position = { where, bar: readInteger(bar, `${where}: ${marker} bar`, 1), onset: readBeat(onset, where) };
+      if (marker === "@section") sections.push({ ...position, label: name });
+      else keys.push({ ...position, label: name === "-" ? null : name });
       continue;
     }
 
@@ -184,5 +190,5 @@ export function readEvidence(source: string): Evidence {
     rows.push({ where, bar: readInteger(bar, `${where}: bar`, 1), onset: readBeat(offset, where), length, position });
   }
 
-  return { meters, tempos, rows, sections };
+  return { meters, tempos, rows, sections, keys };
 }

@@ -22,7 +22,7 @@ Research the passage by following the [Research Guide](research-guide.md) before
 
 4. Check the exit code and parse the result. `saved` means a new entry was added. `already-saved` means the same decoded score already exists. Both results include its ID and display metadata. A nonzero exit code means the save failed. Read the diagnostic and correct the score if the intended values are known. Use `npm.cmd run --silent library:list` to verify the ID appears in the intended library.
 
-Use the library commands for every database operation: `library:save`, `library:replace`, `library:set-research`, `library:list`, `library:read`, `library:remove`, and `library:compact`. Don't open the SQLite file directly. If an operation has no command yet, add one to `src/library-command.cts` with a test rather than running a one-off script.
+Use the library commands for every database operation: `library:save`, `library:replace`, `library:set-research`, `library:set-keys`, `library:list`, `library:read`, `library:remove`, and `library:compact`. Don't open the SQLite file directly. If an operation has no command yet, add one to `src/library-command.cts` with a test rather than running a one-off script.
 
 Use the save command only for a new animation. It validates the score before writing and keeps the original JSON text. Whitespace and object key order alone leave the ID unchanged. Changes to the decoded score, including metadata, create a separate entry. Tell the user the title and section that were saved, or that the entry was already present.
 
@@ -46,6 +46,12 @@ cmd.exe /d /c 'npm.cmd run --silent library:set-research -- <ID> < .verify\resea
 
 The score must match the saved one apart from its section markers and tempo BPMs. The entry keeps its ID and place in the list. It prints `{"status":"updated","animation":{...}}`, or `unchanged` when the researched copy already matched. Use it when the stored score holds the user's edits but the researched values were lost, such as edits made before the library kept a researched copy.
 
+To update only the researched key markers on a v3 animation, use `library:set-keys`. Pipe a JSON array of [key markers](json-specification/json-specification-v3.md#key-marker) to it. The command validates and updates the playable and researched copies together, preserving their tempos, sections, and notes and keeping the entry in place. Verify the resulting ID and score the same way as a replacement.
+
+```powershell
+cmd.exe /d /c 'npm.cmd run --silent library:set-keys -- <ID> < .verify\keys.json'
+```
+
 ## Find and read a saved animation
 
 Run `npm.cmd run --silent library:list`. It returns a JSON array, newest first, with the ID, title, artist, instrument, section, and optional performer and recording range. Match enough metadata to distinguish the requested recording or section. If multiple entries still match, ask which one the user means before removing or replacing any of them.
@@ -60,7 +66,7 @@ Without `--out`, the command prints the stored JSON text unchanged. A missing ID
 
 ## Combine or replace animations
 
-For consecutive sections, read the saved scores and confirm their order. Check the format version, recording, instrument, tuning and physical string order, fret count, and timing grid before concatenating their `bars` arrays. Resolve differences that affect interpretation from the source and report any judgment calls. The v1 and v2 formats keep one tempo and measure length through the combined animation. For [v3](json-specification/json-specification-v3.md), preserve each excerpt's active meter and tempo at its join. Add the preceding bar count to its meter entries and the preceding cumulative tick count to its tempo and section entries. For [v2 section markers](json-specification/json-specification-v2.md), add the preceding tick count to each marker's `startTick`. Preserve playback order.
+For consecutive sections, read the saved scores and confirm their order. Check the format version, recording, instrument, tuning and physical string order, fret count, and timing grid before concatenating their `bars` arrays. Resolve differences that affect interpretation from the source and report any judgment calls. The v1 and v2 formats keep one tempo and measure length through the combined animation. For [v3](json-specification/json-specification-v3.md), preserve each excerpt's active meter, tempo, and tonal center at its join. Add the preceding bar count to its meter entries and the preceding cumulative tick count to its tempo, section, and key entries. If an excerpt opens with an unknown key after a known one, clear the key at the join. For [v2 section markers](json-specification/json-specification-v2.md), add the preceding tick count to each marker's `startTick`. Preserve playback order.
 
 Give the combined entry a section label and approximate recording range that describe the whole excerpt. Verify the joined measure and note counts, and that the second section begins at the first section's end without introducing extra time. Save and verify the combined entry first. Keep the originals unless the user asks to remove them. If the user asks for the combination to take the originals' place, replace the earliest-added original with the combined score, so it keeps that place, and then remove the other originals.
 

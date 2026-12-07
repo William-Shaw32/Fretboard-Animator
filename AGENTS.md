@@ -68,7 +68,7 @@ Song Name, Artist / Band, and Instrument are required. Accept timestamps in minu
 
 ## Passage JSON
 
-Use the [Fretboard Animator JSON Specification](docs/json-specification/json-specification-v1.md) for the shared field grammar, timing, tuning, and examples. [Version 2](docs/json-specification/json-specification-v2.md) defines section markers. Use [version 3](docs/json-specification/json-specification-v3.md) for new animations. Research the written time signature, the BPM and its beat unit, any meaningful explicit changes to meter or tempo, and section boundaries alongside the notes.
+Use the [Fretboard Animator JSON Specification](docs/json-specification/json-specification-v1.md) for the shared field grammar, timing, tuning, and examples. [Version 2](docs/json-specification/json-specification-v2.md) defines section markers. Use [version 3](docs/json-specification/json-specification-v3.md) for new animations. Research the written time signature, the BPM and its beat unit, the key or tonal center, any meaningful changes to those properties, and section boundaries alongside the notes. The player displays the key at the playhead as read-only text beside Time Sig.
 
 Always read the [JSON Specification Update Guide](docs/json-specification/json-specification-update-guide.md) before editing any Fretboard Animator JSON specification or adding a feature that changes what scores can express or how the app interprets them. Follow the guide, including its compatibility, cross-rule, and example-based verification checks.
 

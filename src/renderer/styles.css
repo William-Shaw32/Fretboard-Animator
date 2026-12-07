@@ -688,17 +688,22 @@ h1, h2, p, dl, dd { margin: 0; }
 
 .playback-readouts {
   display: flex;
+  flex: 1 1 min(100%, 396px);
+  justify-content: flex-end;
   min-width: 0;
-  gap: clamp(12px, 2vw, 27px);
+  gap: clamp(10px, 1.1vw, 18px);
 }
 
 .readout-group {
   min-width: 0;
-  padding-left: clamp(12px, 1.8vw, 25px);
+  padding-left: clamp(10px, 1.1vw, 18px);
   border-left: 1px solid #393939;
   display: grid;
+  align-content: start;
   gap: 1px;
 }
+
+.tempo-readout, .meter-readout, .measure-readout { flex-shrink: 0; }
 
 .measure-readout { min-width: 92px; }
 
@@ -715,6 +720,14 @@ h1, h2, p, dl, dd { margin: 0; }
 }
 
 #bar-readout, #meter-readout { white-space: nowrap; }
+
+.key-readout {
+  flex-shrink: 0;
+  min-width: calc(1.5em + clamp(10px, 1.1vw, 18px));
+  max-width: min(calc(10rem + clamp(10px, 1.1vw, 18px)), 24%);
+}
+
+#key-readout { overflow-wrap: anywhere; }
 
 .tempo-readout dt label { cursor: inherit; }
 
@@ -759,6 +772,7 @@ h1, h2, p, dl, dd { margin: 0; }
   font-weight: 500;
 }
 
+.section-readout { min-width: calc(32px + clamp(10px, 1.1vw, 18px)); }
 .section-readout[hidden] { display: none; }
 
 #section-readout {
@@ -1018,6 +1032,7 @@ h1, h2, p, dl, dd { margin: 0; }
   .player-header { align-items: flex-start; flex-direction: column; gap: 10px; }
   .view-button { padding-inline: 7px; }
   .transport-bottom { gap: 11px; }
+  .playback-readouts { flex-wrap: wrap; justify-content: flex-start; }
   .play-button { min-width: 77px; }
   .measure-readout { min-width: 71px; }
 }

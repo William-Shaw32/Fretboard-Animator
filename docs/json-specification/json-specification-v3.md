@@ -2,7 +2,7 @@
 
 Version 3
 
-Version 3 records written time signatures and explicit tempo markings. It uses the [v1 grammar, tuning, and note tuples](json-specification-v1.md) and the [v2 section marker objects](json-specification-v2.md). The player and library also accept v1 and v2. Those versions retain their original playback and have no written time signature or beat-unit label.
+Version 3 records written time signatures, explicit tempo markings, and optional researched key labels. It uses the [v1 grammar, tuning, and note tuples](json-specification-v1.md) and the [v2 section marker objects](json-specification-v2.md). The player and library also accept v1 and v2. Those versions retain their original playback and have no written time signature or beat-unit label.
 
 ## Passage object
 
@@ -14,6 +14,7 @@ Keep the v2 fields, with the following changes. The version uses `timeSignatures
 | `ticksPerBeat` | Yes | Positive integer. The same number of ticks subdivides each metronome beat. The musical value of that beat comes from the active `timeSignatures` entry. |
 | `timeSignatures` | Yes | Nonempty array of meter entries in strictly increasing bar order. |
 | `tempos` | Yes | Nonempty array of tempo entries in strictly increasing tick order. |
+| `keys` | No | Array of researched key or tonal-center markers in strictly increasing tick order. Omission and `[]` show no key. |
 
 ### Time signature entry
 
@@ -40,6 +41,12 @@ Each entry MUST contain exactly these three keys.
 A tempo entry takes effect at its `startTick` and applies until the next entry. A meter change keeps the active tempo and its beat unit unless the score also specifies a new tempo. Encode explicit tempo changes that matter to the passage. Tempo entries describe steps. Each BPM applies at a constant rate up to the next entry.
 
 The 300 BPM limit covers playable music in the stated beat unit. To encode a faster pulse, count it in a longer beat unit, such as 160 quarter notes per minute instead of 320 eighths.
+
+### Key marker
+
+Each entry MUST contain exactly `startTick` and `label`. `startTick` is an unsigned safe integer from the start of the animation, with `0 <= startTick < totalTicks`. `label` is a display string such as `"A Dorian"`, `"A (blues)"`, or `"A"`. Use `null` to clear a previously established key for an interval whose tonal center is unknown.
+
+The player displays the last marker at or before the playhead. Before the first marker or after a `null` marker, it shows no key. Markers are read-only in the player and affect only the display. Notes, timing, and sections retain their meanings. Earlier v3 files still load. App builds released before this optional field was added reject v3 files containing `keys`.
 
 ## Tick positions and playback time
 
@@ -89,11 +96,15 @@ Encode swing and shuffle in the note onsets and durations. On a 12-tick beat, a 
   "sections": [
     { "label": "Opening", "startTick": 0 },
     { "label": "New meter", "startTick": 12 }
+  ],
+  "keys": [
+    { "label": "E minor", "startTick": 0 },
+    { "label": "A Dorian", "startTick": 12 }
   ]
 }
 ```
 
-The first measure takes 3 seconds. Its note starts at 0.5 seconds, sustains through the tempo change at 1 second, and ends at 2 seconds. The second measure has 6 ticks and two dotted-quarter clicks at 3 and 4.5 seconds. The active tempo is still 60 quarter notes per minute. The second section seeks to 3 seconds, and playback ends at 6 seconds.
+The first measure takes 3 seconds. Its note starts at 0.5 seconds, sustains through the tempo change at 1 second, and ends at 2 seconds. The second measure has 6 ticks and two dotted-quarter clicks at 3 and 4.5 seconds. The active tempo is still 60 quarter notes per minute. The second section seeks to 3 seconds, where the displayed key changes. Playback ends at 6 seconds.
 
 ## Invalid examples
 
@@ -108,6 +119,8 @@ Apply each change separately to the valid example.
 | Move the last tempo to tick `18`. | The endpoint is outside the valid tempo range. |
 | Spell a BPM as `6e1`. | BPM requires decimal notation. |
 | Set the second tempo's `bpm` to `300.5`. | A BPM may be at most `300`. |
+| Move the second key marker to tick `0`. | Two key markers cannot share a tick. |
+| Set a key label to `" "`. | A string label must be nonblank. |
 | Put a note at `[5, 2, 2, 3]` in bar 2. | That note ends beyond the end of its six-tick bar. |
 
 The shared [Parser](../../src/renderer/score.ts) validates this format for import, library storage, and playback.

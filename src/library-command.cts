@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import {
   compactLibrary, decodeAnimationBytes, isAnimationId, maxAnimationBytes, openLibrary, removeAnimations, replaceAnimation,
-  saveAnimation, setResearch,
+  saveAnimation, setKeyMarkers, setResearch,
 } from "./library.cjs";
 
 const usage = [
@@ -11,6 +11,7 @@ const usage = [
   "                           keeping its place in the list.",
   "  set-research <id>        Set the researched sections and tempos that the app's resets go back to, from the",
   "                           JSON piped to standard input. What the animation plays doesn't change.",
+  "  set-keys <id>            Update the researched key markers from a JSON array piped to standard input.",
   "  list                     List saved animations, newest first.",
   "  read <id> [--out <file>] Print a saved animation's JSON, or write it to a file.",
   "  remove <id> [<id> ...]   Remove one or more animations. Removes none if any ID is missing.",
@@ -65,6 +66,12 @@ async function main(): Promise<void> {
   if (command === "set-research" && args.length === 1) {
     if (!isAnimationId(args[0])) throw new Error("set-research needs one full animation ID from list.");
     const result = await setResearch(args[0], await readInput());
+    process.stdout.write(`${JSON.stringify(result)}\n`);
+    return;
+  }
+  if (command === "set-keys" && args.length === 1) {
+    if (!isAnimationId(args[0])) throw new Error("set-keys needs one full animation ID from list.");
+    const result = await setKeyMarkers(args[0], await readInput());
     process.stdout.write(`${JSON.stringify(result)}\n`);
     return;
   }

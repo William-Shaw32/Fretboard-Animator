@@ -147,6 +147,26 @@ export function compareEvidence(passage: Passage, evidence: Evidence): string[] 
       problems.push(`${want.where}: expected section "${want.label}" at ${describeTick(passage, want.tick)}, JSON has ${gotText}`);
     }
   }
+  for (let index = 0; index < Math.max(evidence.keys.length, passage.keys.length); index++) {
+    const want = evidence.keys[index];
+    const got = passage.keys[index];
+    if (!want) {
+      problems.push(`JSON key marker ${index + 1} at ${describeTick(passage, got.startTick)} has no matching @key row in the evidence.`);
+      continue;
+    }
+    const bar = bars[want.bar - 1];
+    const offset = toTicks(want.onset, want.where);
+    if (!bar || offset >= bar.endTick - bar.startTick) {
+      problems.push(`${want.where}: the key marker must start inside one of the score bars.`);
+      continue;
+    }
+    const tick = bar.startTick + offset;
+    const label = got?.label === null ? null : got && normalize(got.label);
+    if (!got || label !== want.label || got.startTick !== tick) {
+      const gotText = got ? `${JSON.stringify(got.label)} at ${describeTick(passage, got.startTick)}` : "nothing";
+      problems.push(`${want.where}: expected key ${JSON.stringify(want.label)} at ${describeTick(passage, tick)}, JSON has ${gotText}.`);
+    }
+  }
   return problems;
 }
 
@@ -193,7 +213,11 @@ async function main(): Promise<void> {
     console.table(passage.sections.map(({ label, startTick, startSeconds }) => ({ section: label,
       ...locateTick(passage, startTick), tick: startTick, start: +startSeconds.toFixed(3) })));
   }
-  console.log(problems.length ? `MISMATCHES:\n${problems.join("\n")}` : "PASS: meter, tempo, attacks, and sections match the evidence.");
+  if (passage.keys.length) {
+    console.table(passage.keys.map(({ label, startTick, startSeconds }) => ({ key: label,
+      ...locateTick(passage, startTick), tick: startTick, start: +startSeconds.toFixed(3) })));
+  }
+  console.log(problems.length ? `MISMATCHES:\n${problems.join("\n")}` : "PASS: meter, tempo, attacks, sections, and key markers match the evidence.");
   process.exitCode = problems.length ? 1 : 0;
 }
 

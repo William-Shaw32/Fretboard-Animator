@@ -4,7 +4,7 @@ import type { Passage } from "./renderer/score.js" with { "resolution-mode": "im
 import { compareEvidence } from "./research-check.cjs";
 import { greatestCommonDivisor, metersByBar, readEvidence, safeEvidenceInteger, type EvidenceBeat } from "./research-evidence.cjs";
 
-const generatedKeys = ["schemaVersion", "bpm", "beatsPerBar", "ticksPerBeat", "timeSignatures", "tempos", "bars", "sections"];
+const generatedKeys = ["schemaVersion", "bpm", "beatsPerBar", "ticksPerBeat", "timeSignatures", "tempos", "bars", "sections", "keys"];
 
 export async function convertEvidence(evidenceText: string, metadataText: string): Promise<string> {
   const { decodeScoreJson } = await import("./renderer/score-json.js");
@@ -28,8 +28,9 @@ export async function convertEvidence(evidenceText: string, metadataText: string
     includeInGrid(onset, where);
     includeInGrid(length, where);
   }
-  for (const { where, onset } of evidence.sections) includeInGrid(onset, where);
-  for (const { where, onset } of evidence.tempos) includeInGrid(onset, where);
+  for (const markers of [evidence.sections, evidence.tempos, evidence.keys]) {
+    for (const { where, onset } of markers) includeInGrid(onset, where);
+  }
 
   const ticksPerBeat = Number(grid);
   function ticks(beat: EvidenceBeat, where: string): number {
@@ -64,6 +65,7 @@ export async function convertEvidence(evidenceText: string, metadataText: string
     return barStarts[bar - 1] + offset;
   }
   const sections = evidence.sections.map(({ where, bar, onset, label }) => ({ label, startTick: eventTick(where, bar, onset, "section") }));
+  const keys = evidence.keys.map(({ where, bar, onset, label }) => ({ label, startTick: eventTick(where, bar, onset, "key marker") }));
   const timeSignatures = evidence.meters.map(({ bar, numerator, denominator, beatUnit }) => ({ bar, numerator, denominator, beatUnit }));
   // The score grammar requires decimal BPM notation, even where JSON.stringify would use an exponent.
   const tempos = evidence.tempos.map(({ where, bar, onset, bpmText, beatUnit }) =>
@@ -76,6 +78,7 @@ export async function convertEvidence(evidenceText: string, metadataText: string
     timeSignatures,
     bars,
     ...(sections.length ? { sections } : {}),
+    ...(keys.length ? { keys } : {}),
   }, null, 2);
   const candidate = `{\n  "tempos": [\n${tempos.join(",\n")}\n  ],${body.slice(1)}\n`;
   const passage = readPassageJson(candidate);

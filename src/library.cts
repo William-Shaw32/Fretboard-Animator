@@ -314,20 +314,51 @@ export async function replaceAnimation(oldId: string, text: string): Promise<Rep
   if (!isAnimationId(oldId)) throw new Error("replace needs one full animation ID from list.");
   const { readPassageJson } = await import("./renderer/score.js");
   const revised = prepareAnimation(text, readPassageJson);
+  return writeRevision(oldId, () => ({ revised, researchedText: revised.text }));
+}
+
+/** Applies researched key markers to both copies without resetting the player's tempo or section edits. */
+export async function setKeyMarkers(oldId: string, source: string): Promise<ReplaceResult> {
+  if (!isAnimationId(oldId)) throw new Error("set-keys needs one full animation ID from list.");
+  const { decodeScoreJson } = await import("./renderer/score-json.js");
+  const { readPassageJson } = await import("./renderer/score.js");
+  const input = decodeScoreJson(`{"keys":${source}}`) as Record<string, unknown>;
+  if (Object.keys(input).length !== 1 || !Array.isArray(input.keys)) throw new Error("Pipe one JSON array of key markers.");
+  const markers = JSON.stringify(input.keys);
+
+  function withKeys(text: string): string {
+    const spans = new Map<string, [number, number]>();
+    decodeScoreJson(text, spans);
+    const span = spans.get('Animation["keys"]');
+    if (span) return text.slice(0, span[0]) + markers + text.slice(span[1]);
+    const end = text.lastIndexOf("}");
+    return `${text.slice(0, end).trimEnd()},\n  "keys": ${markers}\n${text.slice(end)}`;
+  }
+
+  return writeRevision(oldId, (playable, researched) => {
+    const revised = prepareAnimation(withKeys(playable), readPassageJson);
+    const researchedText = prepareAnimation(withKeys(researched), readPassageJson).text;
+    return { revised, researchedText };
+  });
+}
+
+async function writeRevision(oldId: string,
+  update: (playable: string, researched: string) => { revised: PreparedAnimation; researchedText: string },
+): Promise<ReplaceResult> {
   const database = await connectLibrary();
   try {
     database.exec("BEGIN IMMEDIATE");
     try {
-      const row = database.prepare("SELECT summary FROM animations WHERE id = ?").get(oldId);
+      const row = database.prepare("SELECT summary, score_json, research_json FROM animations WHERE id = ?").get(oldId);
       if (!row) throw new Error(`Animation ${oldId} was not found. Nothing was replaced.`);
       const previous = JSON.parse(row.summary as string) as AnimationSummary;
+      const { revised, researchedText } = update(row.score_json as string, row.research_json as string);
       const newId = revised.summary.id;
       if (newId !== oldId && database.prepare("SELECT 1 FROM animations WHERE id = ?").get(newId)) {
         throw new Error(`The revised score is already saved as ${newId}. Nothing was replaced.`);
       }
-      // A replacement is new research, so it also becomes what the player's resets go back to.
       database.prepare("UPDATE animations SET id = ?, score_json = ?, research_json = ?, summary = ? WHERE id = ?")
-        .run(newId, revised.text, revised.text, JSON.stringify(revised.summary), oldId);
+        .run(newId, revised.text, researchedText, JSON.stringify(revised.summary), oldId);
       database.exec("COMMIT");
       return { status: newId === oldId ? "unchanged" : "replaced", previous, animation: revised.summary };
     } catch (error) {
