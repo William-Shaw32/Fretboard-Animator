@@ -178,15 +178,18 @@ export async function openLibrary(): Promise<AnimationLibrary> {
       const editedText = replacements.reduce((result, [[start, end], replacement]) =>
         result.slice(0, start) + replacement + result.slice(end), text);
       const edited = prepareAnimation(editedText, readPassageJson);
-      const { id: newId } = edited.summary;
+      const contentId = edited.summary.id;
+      let newId = contentId;
       if (newId !== id) {
-        if (database.prepare("SELECT 1 FROM animations WHERE id = ?").get(newId)) {
-          // The edited score is already in the library, so the old entry is now a duplicate.
-          database.prepare("DELETE FROM animations WHERE id = ?").run(id);
-        } else {
-          database.prepare("UPDATE animations SET id = ?, score_json = ?, summary = ? WHERE id = ?")
-            .run(newId, edited.text, JSON.stringify(edited.summary), id);
+        // An edit can make a score the same as another entry's. Both entries stay, each with its own researched
+        // copy: this one takes an ID derived from its content's, since IDs must be unique.
+        const taken = database.prepare("SELECT 1 FROM animations WHERE id = ?");
+        for (let copy = 1; taken.get(newId); copy++) {
+          newId = createHash("sha256").update(`${contentId}:${copy}`).digest("hex");
         }
+        edited.summary.id = newId;
+        database.prepare("UPDATE animations SET id = ?, score_json = ?, summary = ? WHERE id = ?")
+          .run(newId, edited.text, JSON.stringify(edited.summary), id);
       }
       database.exec("COMMIT");
       return edited.summary;

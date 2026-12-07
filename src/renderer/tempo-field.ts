@@ -38,8 +38,16 @@ export interface TempoFieldOptions {
   input: HTMLInputElement;
   signal: AbortSignal;
   announce(message: string, visible?: boolean): void;
-  /** Saves a new BPM for the tempo shown. Missing when the library is unavailable, which makes the field read-only. */
-  commit?(bpm: number): void;
+  /**
+   * Which tempo an edit changes: the one under the playhead when the edit starts, by dragging, typing, or nudging.
+   * Read once per edit, so playback crossing into another tempo before the edit is saved doesn't move it there.
+   */
+  target(): number;
+  /**
+   * Saves a new BPM for the tempo the edit started on. Missing when the library is unavailable, which makes the
+   * field read-only.
+   */
+  commit?(bpm: number, target: number): void;
   /** Opens the field's right-click menu at a point in the window. Missing when the field is read-only. */
   openMenu?(x: number, y: number): void;
 }
@@ -61,6 +69,8 @@ export function mountTempoField(options: TempoFieldOptions): TempoField {
   let editing = false;
   let drag: { pointerId: number; startY: number; start: number; moved: boolean } | undefined;
   let nudgeTimer = 0;
+  // The tempo being edited and its BPM when the edit started.
+  let edit: { target: number; bpm: number } | undefined;
 
   input.disabled = false;
   input.readOnly = !editable;
@@ -78,23 +88,41 @@ export function mountTempoField(options: TempoFieldOptions): TempoField {
   // Called every frame while playing, so it only touches the page when the text changes.
   function show(bpm: number): void {
     shown = bpm;
-    if (!editing && !drag) display(bpm);
+    if (editing || drag) return;
+    // Opened for typing but not changed yet: keep the new tempo selected, so typing replaces it.
+    const selected = document.activeElement === input && input.selectionStart === 0 && input.selectionEnd === input.value.length;
+    const before = input.value;
+    display(bpm);
+    if (selected && input.value !== before) input.select();
+  }
+
+  /** Notes which tempo an edit is for, unless one is already under way. */
+  function begin(): void {
+    edit ??= { target: options.target(), bpm: shown };
+  }
+
+  /** Ends an edit without saving, showing the tempo under the playhead again. */
+  function cancel(): void {
+    window.clearTimeout(nudgeTimer);
+    editing = false;
+    edit = undefined;
+    display(shown);
   }
 
   function save(bpm: number | undefined): void {
-    window.clearTimeout(nudgeTimer);
-    editing = false;
+    const started = edit ?? { target: options.target(), bpm: shown };
+    cancel();
     if (bpm === undefined) {
-      display(shown);
       options.announce(`Enter a tempo from ${minBpm} to ${maxBpm} BPM.`, true);
       return;
     }
     display(bpm);
-    if (bpm !== shown) options.commit?.(bpm);
+    if (bpm !== started.bpm) options.commit?.(bpm, started.target);
   }
 
   function nudge(steps: number, fine: boolean): void {
-    const current = parseBpm(input.value) ?? shown;
+    begin();
+    const current = parseBpm(input.value) ?? edit!.bpm;
     editing = true;
     display(stepBpm(current, steps, fine));
     window.clearTimeout(nudgeTimer);
@@ -106,6 +134,7 @@ export function mountTempoField(options: TempoFieldOptions): TempoField {
       // Once the field is focused for typing, a click places the caret as usual.
       if (event.button !== 0 || document.activeElement === input) return;
       event.preventDefault();
+      begin();
       input.setPointerCapture(event.pointerId);
       drag = { pointerId: event.pointerId, startY: event.clientY, start: shown, moved: false };
       input.classList.add("dragging");
@@ -124,10 +153,12 @@ export function mountTempoField(options: TempoFieldOptions): TempoField {
       const { moved } = drag;
       drag = undefined;
       input.classList.remove("dragging");
-      if (event.type === "pointercancel") display(shown);
+      if (event.type === "pointercancel") cancel();
       else if (moved) save(parseBpm(input.value));
       else {
-        // A click without a drag opens the field for typing.
+        // A click without a drag opens the field for typing. Until a key changes it, the field follows the
+        // playhead, and the first change picks the tempo shown.
+        edit = undefined;
         input.focus();
         input.select();
       }
@@ -137,6 +168,7 @@ export function mountTempoField(options: TempoFieldOptions): TempoField {
 
     input.addEventListener("input", () => {
       window.clearTimeout(nudgeTimer);
+      begin();
       editing = true;
     }, { signal });
 
@@ -152,9 +184,7 @@ export function mountTempoField(options: TempoFieldOptions): TempoField {
         input.select();
       } else if (event.key === "Escape") {
         event.preventDefault();
-        window.clearTimeout(nudgeTimer);
-        editing = false;
-        display(shown);
+        cancel();
         input.blur();
       }
     }, { signal });
@@ -167,9 +197,7 @@ export function mountTempoField(options: TempoFieldOptions): TempoField {
       if (!options.openMenu) return;
       event.preventDefault();
       // The menu replaces whatever was being typed or nudged.
-      window.clearTimeout(nudgeTimer);
-      editing = false;
-      display(shown);
+      cancel();
       // A keyboard-opened menu has no pointer position, so anchor it to the field.
       const box = input.getBoundingClientRect();
       const fromKeyboard = event.clientX === 0 && event.clientY === 0;

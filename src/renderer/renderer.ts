@@ -521,8 +521,9 @@ function mount(passage: Passage, id: string, resume?: Resume): () => void {
     input: tempoInput,
     signal,
     announce,
-    commit: library && (bpm => {
-      void setTempos([{ startTick: currentTempo().startTick, bpm }], "edit", `Tempo set to ${formatBpm(bpm)} BPM.`);
+    target: () => currentTempo().startTick,
+    commit: library && ((bpm, startTick) => {
+      void setTempos([{ startTick, bpm }], "edit", `Tempo set to ${formatBpm(bpm)} BPM.`);
     }),
     openMenu: library && ((x, y) => void openTempoMenu(x, y)),
   });

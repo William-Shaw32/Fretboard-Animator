@@ -177,3 +177,25 @@ test("a library from before researched copies counts its saved scores as researc
     again.close();
   }
 }));
+
+test("an edit that makes a score match another entry keeps both entries and their researched copies", () => withLibrary(async () => {
+  const faster = example.replace('"startTick": 6, "bpm": 60', '"startTick": 6, "bpm": 72');
+  const { animation: first } = await saveAnimation(example);
+  const { animation: second } = await saveAnimation(faster);
+  const library = await openLibrary();
+  try {
+    // The second entry now plays the same score as the first.
+    const edited = library.setTempo(second.id, 6, 60);
+    assert.notEqual(edited.id, first.id);
+    assert.deepEqual(library.list().map(({ id }) => id), [edited.id, first.id]);
+    assert.equal(library.read(edited.id), example);
+    assert.equal(library.read(first.id), example);
+    assert.deepEqual(library.researched(edited.id).tempos.map(({ bpm }) => bpm), [120, 72]);
+    assert.deepEqual(library.researched(first.id).tempos.map(({ bpm }) => bpm), [120, 60]);
+    // Resetting gives it back its own content's ID.
+    assert.equal(library.setTempo(edited.id, 6, 72).id, second.id);
+    assert.deepEqual(library.list().map(({ id }) => id), [second.id, first.id]);
+  } finally {
+    library.close();
+  }
+}));

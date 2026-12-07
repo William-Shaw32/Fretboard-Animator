@@ -59,7 +59,7 @@ test("editing sections replaces the entry in place and keeps the rest of the sto
   }
 }));
 
-test("a bad edit changes nothing, and an edit that duplicates another entry removes the old one", () => withLibrary(async () => {
+test("a bad edit changes nothing, and an edit that duplicates another entry keeps both", () => withLibrary(async () => {
   const { animation } = await saveAnimation(example);
   const { animation: copy } = await saveAnimation(example.replace('"label": "Break"', '"label": "Ending"'));
   const library = await openLibrary();
@@ -84,8 +84,11 @@ test("a bad edit changes nothing, and an edit that duplicates another entry remo
     // Renaming the last section to "Ending" makes this score the same as the copy.
     const sections = readPassageJson(example).sections.map(({ label, startTick }) => ({ label, startTick }));
     sections[2].label = "Ending";
-    assert.equal(library.setSections(animation.id, sections).id, copy.id);
-    assert.deepEqual(library.list().map(({ id }) => id), before.filter(({ id }) => id !== animation.id).map(({ id }) => id));
+    const edited = library.setSections(animation.id, sections);
+    assert.notEqual(edited.id, copy.id);
+    // Both entries stay, now with the same sections.
+    assert.deepEqual(readPassageJson(library.read(edited.id)).sections, readPassageJson(library.read(copy.id)).sections);
+    assert.deepEqual(library.list().map(({ id }) => id), before.map(({ id }) => id === animation.id ? edited.id : id));
   } finally {
     library.close();
   }
