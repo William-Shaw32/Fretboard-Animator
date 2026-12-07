@@ -126,7 +126,6 @@ function mount(passage: Passage, id: string): () => void {
   const barReadout = required("bar-readout");
   const sectionReadout = required("section-readout");
   const sectionReadoutGroup = required("section-readout-group");
-  const noteReadout = required("note-readout");
   const pieceDetail = required("piece-detail");
   const status = required("transport-status");
   const fitButton = required<HTMLButtonElement>("fit-button");
@@ -153,7 +152,6 @@ function mount(passage: Passage, id: string): () => void {
   showTuning(passage.tuning);
   updateText("duration", formatTime(passage.duration));
   canvas.setAttribute("aria-label", `${passage.tuning.length}-string ${passage.instrument.toLowerCase()} fretboard`);
-  noteReadout.textContent = "—";
   status.classList.add("sr-only");
   status.textContent = "Ready";
 
@@ -214,6 +212,7 @@ function mount(passage: Passage, id: string): () => void {
       : 0;
     if (shownNote !== note || shownAttack !== attack) {
       view.setNote(note, attack);
+      shownNote = note;
       shownAttack = attack;
     }
     // The light pulses on each click while playing, and stays lit while paused or with reduced motion.
@@ -234,12 +233,6 @@ function mount(passage: Passage, id: string): () => void {
     if (shownDownbeat !== downbeat) {
       shownDownbeat = downbeat;
       metronomeButton.toggleAttribute("data-downbeat", downbeat);
-    }
-    if (shownNote !== note) {
-      shownNote = note;
-      noteReadout.textContent = note
-        ? `${note.pitch}${note.octave} · ${passage.tuning[note.string].name} string · ${note.fret === 0 ? "Open" : `Fret ${note.fret}`}`
-        : "—";
     }
   }
 

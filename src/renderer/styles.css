@@ -101,6 +101,8 @@ h1, h2, p, dl, dd { margin: 0; }
 /* With no animation open, the timeline and readouts keep their space but show nothing. */
 .player[data-empty] :is(.track-timeline, .playback-readouts) { visibility: hidden; }
 .player[data-empty] .section-markers[hidden] { display: block !important; }
+/* v3 songs show their time signature under the bar numbers, so hold the taller ruler's space. */
+.player[data-empty] .ruler { height: 34px; }
 
 #piece-credit {
   color: var(--muted);
@@ -614,7 +616,6 @@ h1, h2, p, dl, dd { margin: 0; }
 }
 
 .measure-readout { min-width: 92px; }
-.pitch-readout { min-width: 59px; }
 
 .readout-group dt {
   color: var(--faint);
@@ -895,7 +896,6 @@ h1, h2, p, dl, dd { margin: 0; }
   .transport-bottom { gap: 11px; }
   .play-button { min-width: 77px; }
   .measure-readout { min-width: 71px; }
-  .pitch-readout { min-width: 49px; }
 }
 
 @media (max-height: 660px) and (min-width: 541px) {
