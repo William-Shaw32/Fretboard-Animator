@@ -107,3 +107,73 @@ test("v3 scores state at most 300 BPM, checked on every save and replacement", (
     library.close();
   }
 }));
+
+test("resets go back to the researched tempos, which only the library command changes", () => withLibrary(async () => {
+  const { animation } = await saveAnimation(example);
+  const library = await openLibrary();
+  try {
+    const researched = [{ startTick: 0, bpm: 120 }, { startTick: 6, bpm: 60 }];
+    assert.deepEqual(library.researchedTempos(animation.id), researched);
+    const edited = library.setTempos(animation.id, [{ startTick: 0, bpm: 90 }, { startTick: 6, bpm: 45.5 }]);
+    assert.deepEqual(readPassageJson(library.read(edited.id)).timing.tempos.map(({ bpm }) => bpm), [90, 45.5]);
+    // Edits in the player leave the researched copy alone.
+    assert.deepEqual(library.researchedTempos(edited.id), researched);
+    // Resetting both in one save gives back the original entry.
+    assert.equal(library.setTempos(edited.id, researched).id, animation.id);
+    // Nothing is saved when any tempo in the list can't be.
+    assert.throws(() => library.setTempos(animation.id, [{ startTick: 0, bpm: 100 }, { startTick: 3, bpm: 100 }]), /no tempo starting there/);
+    assert.throws(() => library.setTempos(animation.id, [{ startTick: 0, bpm: 100 }, { startTick: 0, bpm: 90 }]), /given twice/);
+    assert.deepEqual(library.list().map(({ id }) => id), [animation.id]);
+  } finally {
+    library.close();
+  }
+
+  // A replacement is new research.
+  const revised = example.replace('"startTick": 6, "bpm": 60', '"startTick": 6, "bpm": 66');
+  const { animation: replaced } = await replaceAnimation(animation.id, revised);
+  const reopened = await openLibrary();
+  try {
+    assert.deepEqual(reopened.researchedTempos(replaced.id), [{ startTick: 0, bpm: 120 }, { startTick: 6, bpm: 66 }]);
+  } finally {
+    reopened.close();
+  }
+}));
+
+test("a tempo can go back to a researched BPM outside the limits for an edit", () => withLibrary(async () => {
+  const slow = v1.replace(/"bpm": \d+/, '"bpm": 12');
+  const { animation } = await saveAnimation(slow);
+  const library = await openLibrary();
+  try {
+    const faster = library.setTempo(animation.id, 0, 60);
+    assert.throws(() => library.setTempo(faster.id, 0, 13), /between 20 and 300/);
+    assert.equal(library.setTempo(faster.id, 0, 12).id, animation.id);
+  } finally {
+    library.close();
+  }
+}));
+
+test("a library from before researched copies counts its saved scores as researched", () => withLibrary(async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const old = new DatabaseSync(join(process.env.FRETBOARD_ANIMATOR_DATA_DIR, "library.sqlite"));
+  old.exec(`CREATE TABLE animations (
+    sequence INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, score_json TEXT NOT NULL, summary TEXT NOT NULL
+  ) STRICT`);
+  old.prepare("INSERT INTO animations (id, score_json, summary) VALUES (?, ?, ?)")
+    .run("a".repeat(64), example, JSON.stringify({ id: "a".repeat(64) }));
+  old.exec("PRAGMA user_version = 1");
+  old.close();
+
+  const library = await openLibrary();
+  try {
+    assert.deepEqual(library.researchedTempos("a".repeat(64)), [{ startTick: 0, bpm: 120 }, { startTick: 6, bpm: 60 }]);
+  } finally {
+    library.close();
+  }
+  const { animation } = await saveAnimation(v1);
+  const again = await openLibrary();
+  try {
+    assert.deepEqual(again.researchedTempos(animation.id), [{ startTick: 0, bpm: readPassageJson(v1).bpm }]);
+  } finally {
+    again.close();
+  }
+}));

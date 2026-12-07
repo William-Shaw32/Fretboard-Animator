@@ -40,6 +40,8 @@ export interface TempoFieldOptions {
   announce(message: string, visible?: boolean): void;
   /** Saves a new BPM for the tempo shown. Missing when the library is unavailable, which makes the field read-only. */
   commit?(bpm: number): void;
+  /** Opens the field's right-click menu at a point in the window. Missing when the field is read-only. */
+  openMenu?(x: number, y: number): void;
 }
 
 export interface TempoField {
@@ -50,7 +52,7 @@ export interface TempoField {
 /**
  * The tempo readout, which works like a DAW's tempo field: drag up or down to change it (tenths with Shift), click
  * to type a value, and use the arrow keys to nudge it (Page Up and Page Down for 10). Enter or leaving the field
- * saves what was typed, and Escape puts the tempo back.
+ * saves what was typed, and Escape puts the tempo back. Right-click opens a menu, for resetting to researched tempos.
  */
 export function mountTempoField(options: TempoFieldOptions): TempoField {
   const { input, signal } = options;
@@ -159,6 +161,19 @@ export function mountTempoField(options: TempoFieldOptions): TempoField {
 
     input.addEventListener("blur", () => {
       if (editing) save(parseBpm(input.value));
+    }, { signal });
+
+    input.addEventListener("contextmenu", event => {
+      if (!options.openMenu) return;
+      event.preventDefault();
+      // The menu replaces whatever was being typed or nudged.
+      window.clearTimeout(nudgeTimer);
+      editing = false;
+      display(shown);
+      // A keyboard-opened menu has no pointer position, so anchor it to the field.
+      const box = input.getBoundingClientRect();
+      const fromKeyboard = event.clientX === 0 && event.clientY === 0;
+      options.openMenu(fromKeyboard ? box.left : event.clientX, fromKeyboard ? box.bottom + 4 : event.clientY);
     }, { signal });
   }
 

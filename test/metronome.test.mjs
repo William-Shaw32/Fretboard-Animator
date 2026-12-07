@@ -98,8 +98,10 @@ test("click spacing and accent settings change only the clicks", () => {
   // Accent every 3 runs across the barlines from the first beat, like a riff in 3 over bars of 4.
   assert.equal(pattern({ clicks: "beat", accent: 3 }), "0! 0.5 1 1.5! 2 2.5 3! 3.5");
   assert.equal(pattern({ clicks: "beat", accent: "none" }), "0 0.5 1 1.5 2 2.5 3 3.5");
-  // Half beats add quieter clicks between the beats, and the accent still counts the beats.
+  // Half beats add quieter clicks between the beats.
   assert.equal(pattern({ clicks: "half", accent: "bar" }), "0! 0.25~ 0.5 0.75~ 1 1.25~ 1.5 1.75~ 2! 2.25~ 2.5 2.75~ 3 3.25~ 3.5 3.75~");
+  // "Every N clicks" counts every click you hear, the quiet ones included, and an accented one sounds in full.
+  assert.equal(pattern({ clicks: "half", accent: 3 }), "0! 0.25~ 0.5 0.75! 1 1.25~ 1.5! 1.75~ 2 2.25! 2.5 2.75~ 3! 3.25~ 3.5 3.75!");
   // Every other beat, with the accent counted in clicks.
   assert.equal(pattern({ clicks: "double", accent: "bar" }), "0! 1 2! 3");
   assert.equal(pattern({ clicks: "double", accent: 3 }), "0! 1 2 3!");

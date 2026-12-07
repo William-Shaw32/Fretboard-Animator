@@ -1,8 +1,9 @@
 import { canClickEveryOtherBeat, metronomeClicks, PassagePlayer, type MetronomeClick, type MetronomeSettings } from "./audio.js";
+import { openContextMenu, type MenuItem } from "./context-menu.js";
 import { EditHistory, type HistoryStep } from "./edit-history.js";
 import { FretboardView, type FretboardMode } from "./fretboard.js";
 import { animationKey } from "./library-tree.js";
-import { mountLibrary } from "./library-view.js";
+import { mountLibrary, type TempoEdit } from "./library-view.js";
 import {
   loadMetronomeSettings, maxAccentEvery, readClickAccent, readClickSpacing, saveMetronomeSettings,
 } from "./metronome-settings.js";
@@ -187,6 +188,7 @@ function mount(passage: Passage, id: string, resume?: Resume): () => void {
   const sectionReadout = required("section-readout");
   const sectionReadoutGroup = required("section-readout-group");
   const pieceDetail = required("piece-detail");
+  const meterReadout = required("meter-readout");
   const status = required("transport-status");
   const fitButton = required<HTMLButtonElement>("fit-button");
   const fullButton = required<HTMLButtonElement>("full-button");
@@ -311,7 +313,10 @@ function mount(passage: Passage, id: string, resume?: Resume): () => void {
     // The tempo field shows the BPM. Name its beat when it isn't the usual quarter note.
     const namedTempoUnit = beatUnit && (beatUnit !== "1/4" || beatUnit !== measure.beatUnit);
     const tempoUnit = namedTempoUnit ? `tempo in ${tempoBeatNames[beatUnit] ?? `${beatUnit} note`}s` : "";
-    const detail = [instrument, meterLabel(measure), tempoUnit].filter(Boolean).join(" · ");
+    // Older formats don't record the written time signature.
+    const meter = meterLabel(measure) || "—";
+    if (meterReadout.textContent !== meter) meterReadout.textContent = meter;
+    const detail = [instrument, tempoUnit].filter(Boolean).join(" · ");
     if (pieceDetail.textContent !== detail) pieceDetail.textContent = detail;
     strip?.update(position);
     const note = noteAt(passage, position);
@@ -444,43 +449,82 @@ function mount(passage: Passage, id: string, resume?: Resume): () => void {
   }
 
   /**
-   * Saves a new BPM for one tempo, then reloads the animation so the audio, ruler, and sections follow it,
-   * picking up at the same bar and beat. Undo and redo save the earlier BPM the same way.
+   * Saves new BPMs for tempos in one step, then reloads the animation so the audio, ruler, and sections follow them,
+   * picking up at the same bar and beat. Undo and redo save the earlier BPMs the same way.
    */
-  async function setTempo(startTick: number, bpm: number, step: HistoryStep): Promise<void> {
-    const previous = timing.tempos.find(tempo => tempo.startTick === startTick)?.bpm;
-    if (!library || previous === undefined || history.busy) {
-      if (step !== "edit") history.failed({ kind: "tempo", startTick, bpm }, step);
-      if (previous !== undefined) tempoField.show(previous);
+  async function setTempos(tempos: TempoEdit[], step: HistoryStep, message: string): Promise<void> {
+    const previous = tempos.map(({ startTick }) => ({
+      startTick,
+      bpm: timing.tempos.find(tempo => tempo.startTick === startTick)?.bpm,
+    }));
+    const showCurrent = (): void => tempoField.show(timing.bpmAtTick(timing.tickAtSeconds(player.position)).bpm);
+    if (!library || history.busy || previous.some(({ bpm }) => bpm === undefined)) {
+      if (step !== "edit") history.failed({ kind: "tempo", tempos }, step);
+      showCurrent();
       return;
     }
     history.busy = true;
     try {
-      const saved = await library.setTempo(animationId, startTick, bpm);
+      const saved = await library.setTempos(animationId, tempos);
       if (signal.aborted) return;
-      history.saved({ kind: "tempo", startTick, bpm: previous }, step);
-      const message = step === "edit" ? `Tempo set to ${formatBpm(bpm)} BPM.`
-        : step === "undo" ? `Undid the tempo change. ${formatBpm(bpm)} BPM.` : `Redid the tempo change. ${formatBpm(bpm)} BPM.`;
+      history.saved({ kind: "tempo", tempos: previous as TempoEdit[] }, step);
       reopen(saved.json, saved.id, { tick: timing.tickAtSeconds(player.position), play: player.playing, message });
     } catch (error) {
       console.error("Could not save the tempo.", error);
       if (signal.aborted) return;
-      history.failed({ kind: "tempo", startTick, bpm }, step);
-      tempoField.show(previous);
+      history.failed({ kind: "tempo", tempos }, step);
+      showCurrent();
       announce("Couldn't save the tempo. The library wasn't changed.", true);
     } finally {
       history.busy = false;
     }
   }
 
+  /** The tempo under the playhead. */
+  const currentTempo = (): { startTick: number; bpm: number } => timing.bpmAtTick(timing.tickAtSeconds(player.position));
+
+  // The tempos as researched, for the reset options. Read once: edits in the player never change them.
+  const researched = library?.researchedTempos(animationId).catch((error: unknown) => {
+    console.error("Could not read the researched tempos.", error);
+    return undefined;
+  });
+
+  async function openTempoMenu(x: number, y: number): Promise<void> {
+    const tempos = await researched;
+    if (signal.aborted || history.busy) return;
+    const researchedAt = new Map(tempos?.map(({ startTick, bpm }) => [startTick, bpm]));
+    const changed = timing.tempos
+      .filter(({ startTick, bpm }) => researchedAt.has(startTick) && researchedAt.get(startTick) !== bpm)
+      .map(({ startTick }) => ({ startTick, bpm: researchedAt.get(startTick)! }));
+    const { startTick, bpm } = currentTempo();
+    const original = researchedAt.get(startTick);
+    const items: MenuItem[] = [{
+      text: original === undefined ? "Reset to researched tempo" : `Reset to researched tempo (${formatBpm(original)} BPM)`,
+      enabled: original !== undefined && original !== bpm,
+      run: () => void setTempos([{ startTick, bpm: original! }], "edit", `Tempo reset to the researched ${formatBpm(original!)} BPM.`),
+    }];
+    // Resetting every tempo only means something when more than one has been changed.
+    if (timing.tempos.length > 1 && changed.length > 1) {
+      items.push({
+        text: "Reset all tempos to researched",
+        hint: `${changed.length} changed`,
+        enabled: true,
+        run: () => void setTempos(changed, "edit", `${changed.length} tempos reset to their researched BPMs.`),
+      });
+    }
+    closeTempoMenu?.();
+    closeTempoMenu = openContextMenu({ label: "Tempo options", items, x, y, signal, returnFocus: tempoInput });
+  }
+  let closeTempoMenu: (() => void) | undefined;
+
   const tempoField = mountTempoField({
     input: tempoInput,
     signal,
     announce,
     commit: library && (bpm => {
-      const { startTick } = timing.bpmAtTick(timing.tickAtSeconds(player.position));
-      void setTempo(startTick, bpm, "edit");
+      void setTempos([{ startTick: currentTempo().startTick, bpm }], "edit", `Tempo set to ${formatBpm(bpm)} BPM.`);
     }),
+    openMenu: library && ((x, y) => void openTempoMenu(x, y)),
   });
 
   playButton.addEventListener("click", togglePlayback, { signal });
@@ -551,7 +595,11 @@ function mount(passage: Passage, id: string, resume?: Resume): () => void {
       const edit = (step === "redo" ? history.redo : history.undo).pop();
       if (!edit) announce(step === "redo" ? "Nothing to redo." : "Nothing to undo.");
       else if (edit.kind === "sections") void strip?.restore(edit.sections, step);
-      else void setTempo(edit.startTick, edit.bpm, step);
+      else {
+        const message = step === "undo" ? "Undid the tempo change." : "Redid the tempo change.";
+        const only = edit.tempos.length === 1 ? ` ${formatBpm(edit.tempos[0].bpm)} BPM.` : "";
+        void setTempos(edit.tempos, step, message + only);
+      }
     }, { signal });
   }
   fitButton.disabled = false;

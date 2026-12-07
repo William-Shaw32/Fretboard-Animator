@@ -1,3 +1,4 @@
+import { openContextMenu } from "./context-menu.js";
 import type { EditHistory, HistoryStep } from "./edit-history.js";
 import type { SectionEdit } from "./library-view.js";
 import type { Passage } from "./score.js";
@@ -267,71 +268,24 @@ export function mountSectionStrip(options: SectionStripOptions): SectionStrip {
     closeMenu?.();
     if (history.busy) return;
     const section = passage.sections[index];
-    const menu = document.createElement("div");
-    menu.className = "section-menu";
-    menu.setAttribute("role", "menu");
-    menu.setAttribute("aria-label", `${section.label} options`);
     const canSplit = splitTick(index) !== undefined;
-    const items: [string, string | undefined, boolean, () => void][] = [
-      ["Rename", "F2", true, () => startRename(index)],
-      ["Split at playhead", canSplit ? describe(splitTick(index)!) : "Move the playhead into this section", canSplit, () => void split(index)],
-      ["Delete", "Del", passage.sections.length > 1, () => deleteSection(index)],
-    ];
-    const entries = items.map(([text, hint, enabled, run]) => {
-      const item = document.createElement("button");
-      item.type = "button";
-      item.className = "section-menu-item";
-      item.setAttribute("role", "menuitem");
-      item.disabled = !enabled;
-      const name = document.createElement("span");
-      name.textContent = text;
-      item.append(name);
-      if (hint) {
-        const detail = document.createElement("span");
-        detail.className = "section-menu-hint";
-        detail.textContent = hint;
-        item.append(detail);
-      }
-      item.addEventListener("click", () => {
-        close(false);
-        run();
-      });
-      menu.append(item);
-      return item;
+    closeMenu = openContextMenu({
+      label: `${section.label} options`,
+      items: [
+        { text: "Rename", hint: "F2", enabled: true, run: () => startRename(index) },
+        {
+          text: "Split at playhead",
+          hint: canSplit ? describe(splitTick(index)!) : "Move the playhead into this section",
+          enabled: canSplit,
+          run: () => void split(index),
+        },
+        { text: "Delete", hint: "Del", enabled: passage.sections.length > 1, run: () => deleteSection(index) },
+      ],
+      x,
+      y,
+      signal,
+      returnFocus: buttons[index],
     });
-
-    const dismiss = new AbortController();
-    const close = (refocus: boolean): void => {
-      dismiss.abort();
-      menu.remove();
-      closeMenu = undefined;
-      if (refocus) buttons[index]?.focus({ preventScroll: true });
-    };
-    closeMenu = () => close(false);
-    menu.addEventListener("keydown", event => {
-      const enabled = entries.filter(item => !item.disabled);
-      const at = enabled.indexOf(document.activeElement as HTMLButtonElement);
-      if (event.key === "Escape" || event.key === "Tab") close(true);
-      else if (event.key === "ArrowDown") enabled[(at + 1) % enabled.length]?.focus();
-      else if (event.key === "ArrowUp") enabled[(at - 1 + enabled.length) % enabled.length]?.focus();
-      else return;
-      event.preventDefault();
-      event.stopPropagation();
-    }, { signal: dismiss.signal });
-    const outside = (event: Event): void => {
-      if (!menu.contains(event.target as Node)) close(false);
-    };
-    document.addEventListener("pointerdown", outside, { capture: true, signal: dismiss.signal });
-    window.addEventListener("blur", () => close(false), { signal: dismiss.signal });
-    window.addEventListener("resize", () => close(false), { signal: dismiss.signal });
-    signal.addEventListener("abort", () => close(false), { signal: dismiss.signal });
-
-    document.body.append(menu);
-    // Keep the menu on screen.
-    const { width, height } = menu.getBoundingClientRect();
-    menu.style.left = `${Math.max(4, Math.min(x, innerWidth - width - 4))}px`;
-    menu.style.top = `${y + height + 4 > innerHeight ? Math.max(4, y - height) : y}px`;
-    entries.find(item => !item.disabled)?.focus();
   }
 
   function createBoundary(index: number): HTMLElement {

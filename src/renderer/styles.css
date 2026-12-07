@@ -440,7 +440,7 @@ h1, h2, p, dl, dd { margin: 0; }
   pointer-events: none;
 }
 
-.section-menu {
+.context-menu {
   position: fixed;
   z-index: 20;
   min-width: 210px;
@@ -451,7 +451,7 @@ h1, h2, p, dl, dd { margin: 0; }
   box-shadow: 0 12px 30px #000b;
 }
 
-.section-menu-item {
+.context-menu-item {
   display: flex;
   width: 100%;
   align-items: baseline;
@@ -467,10 +467,10 @@ h1, h2, p, dl, dd { margin: 0; }
   text-align: left;
 }
 
-.section-menu-item:hover:not(:disabled), .section-menu-item:focus-visible { background: #333; outline: none; }
-.section-menu-item:disabled { color: #6b6b6b; }
-.section-menu-hint { color: var(--muted); font-size: 11px; }
-.section-menu-item:disabled .section-menu-hint { color: #555; }
+.context-menu-item:hover:not(:disabled), .context-menu-item:focus-visible { background: #333; outline: none; }
+.context-menu-item:disabled { color: #6b6b6b; }
+.context-menu-hint { color: var(--muted); font-size: 11px; }
+.context-menu-item:disabled .context-menu-hint { color: #555; }
 
 /* The name field opened by double-clicking a section. It covers exactly the section; long text scrolls inside it. */
 .section-rename {
@@ -713,7 +713,7 @@ h1, h2, p, dl, dd { margin: 0; }
   font-variant-numeric: tabular-nums;
 }
 
-#bar-readout { white-space: nowrap; }
+#bar-readout, #meter-readout { white-space: nowrap; }
 
 .tempo-readout dt label { cursor: inherit; }
 
@@ -932,18 +932,6 @@ h1, h2, p, dl, dd { margin: 0; }
   font-variant-numeric: tabular-nums;
 }
 
-/* A closed group that holds the open animation shows a small dot, so it can be found again. */
-.group-button.holds-current .group-count::before {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin-right: 7px;
-  border-radius: 50%;
-  background: #ededed;
-  vertical-align: 1px;
-  content: "";
-}
-
 .animation-button {
   position: relative;
   display: grid;
@@ -1012,6 +1000,14 @@ h1, h2, p, dl, dd { margin: 0; }
   .piece-header { gap: 10px; }
   .piece-meta { max-width: 33%; }
   .board-mount { height: clamp(205px, 34vh, 360px); }
+}
+
+/* In a narrow window the Metronome button keeps its icon and light, so the readouts stay on one line. */
+@media (max-width: 760px) {
+  .metronome-label { display: none; }
+  .metronome-button { gap: 6px; padding: 0 9px; }
+  /* A long section name is cut short here rather than pushing the readouts onto a second line. */
+  #section-readout { max-width: 84px; }
 }
 
 @media (max-width: 540px) {

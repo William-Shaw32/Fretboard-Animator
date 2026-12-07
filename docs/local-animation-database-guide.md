@@ -36,7 +36,7 @@ cmd.exe /d /c 'npm.cmd run --silent library:replace -- <ID> < .verify\animation.
 
 On success it prints `{"status":"replaced","previous":{...},"animation":{...}}`. The animation gets the ID of its new content, so list the library again rather than reusing the old ID. The status is `unchanged` when the revision decodes to the same score. The command fails and changes nothing if the old ID isn't in the library, the revised score is invalid, or the revised score is already saved as another entry. Save a copy with `library:read <ID> --out` first if the old version might be wanted back.
 
-The user can rename, split, delete, and move an animation's [section markers](json-specification/json-specification-v2.md) in the app, and change the BPM of any of its tempos. An edit rewrites only the `sections` array or that one BPM in the stored text and replaces the entry in place, so the entry's ID changes. A saved tempo may therefore be the user's choice rather than the researched one. List the library again rather than reusing an ID from before an edit.
+The user can rename, split, delete, and move an animation's [section markers](json-specification/json-specification-v2.md) in the app, and change the BPM of any of its tempos. An edit rewrites only the `sections` array or that one BPM in the stored text and replaces the entry in place, so the entry's ID changes. A saved tempo may therefore be the user's choice rather than the researched one. The library also keeps each entry's researched score, as `library:save` or `library:replace` last wrote it, and the app can reset tempos to it. A replacement becomes the new researched score. List the library again rather than reusing an ID from before an edit.
 
 ## Find and read a saved animation
 

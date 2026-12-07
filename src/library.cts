@@ -7,7 +7,8 @@ import type { Passage } from "./renderer/score.js" with { "resolution-mode": "im
 
 export const maxAnimationBytes = 8 * 1024 * 1024;
 const animationIdPattern = /^[0-9a-f]{64}$/;
-const librarySchemaVersion = 1;
+// Version 2 keeps each score as last saved by the library command, so the player can put back researched values.
+const librarySchemaVersion = 2;
 
 export interface AnimationSummary {
   id: string;
@@ -42,12 +43,24 @@ export interface AnimationLibrary {
    * entry keeps its place in the list under its new ID. Older formats have one tempo, at tick 0.
    */
   setTempo(id: string, startTick: number, bpm: number): AnimationSummary;
+  /** Sets several tempos in one save, such as a reset of every edited tempo to its researched BPM. */
+  setTempos(id: string, tempos: readonly TempoEdit[]): AnimationSummary;
+  /**
+   * The tempos as researched: as the score was last saved or replaced by the library command, before any edits in
+   * the player.
+   */
+  researchedTempos(id: string): TempoEdit[];
   close(): void;
 }
 
 export interface SectionEdit {
   label: string;
   startTick: number;
+}
+
+export interface TempoEdit {
+  startTick: number;
+  bpm: number;
 }
 
 export const maxSectionLabelLength = 80;
@@ -84,6 +97,22 @@ export function readTempoEdit(startTick: unknown, bpm: unknown): { startTick: nu
   return { startTick: startTick as number, bpm: String(rounded) };
 }
 
+/**
+ * Checks the shape of a list of tempo edits sent by the player. Each BPM is checked against the edit limits, or the
+ * researched value, when it is saved.
+ */
+export function readTempoEdits(value: unknown): TempoEdit[] {
+  if (!Array.isArray(value) || value.length === 0) throw new Error("Give at least one tempo to set.");
+  const edits = value.map((item: unknown) => {
+    const { startTick, bpm } = (item ?? {}) as Record<string, unknown>;
+    if (!Number.isSafeInteger(startTick) || (startTick as number) < 0) throw new Error("The tempo change has an invalid start.");
+    if (typeof bpm !== "number" || !Number.isFinite(bpm) || bpm <= 0) throw new Error("The tempo must be a positive number.");
+    return { startTick: startTick as number, bpm };
+  });
+  if (new Set(edits.map(({ startTick }) => startTick)).size !== edits.length) throw new Error("A tempo was given twice.");
+  return edits;
+}
+
 /** Writes sections one marker per line, indented to match the line that holds the `sections` key. */
 function formatSections(sections: readonly SectionEdit[], indent: string): string {
   const lines = sections.map(({ label, startTick }) => `${indent}  { "label": ${JSON.stringify(label)}, "startTick": ${startTick} }`);
@@ -115,13 +144,19 @@ export async function openLibrary(): Promise<AnimationLibrary> {
     const row = database.prepare("SELECT score_json FROM animations WHERE id = ?").get(id);
     return (row?.score_json as string | undefined) ?? null;
   };
+  const researchedTempos = (id: string): TempoEdit[] => {
+    const row = database.prepare("SELECT research_json FROM animations WHERE id = ?").get(id);
+    if (!row) throw new Error("The animation was not found.");
+    return readPassageJson(row.research_json as string).timing.tempos.map(({ startTick, bpm }) => ({ startTick, bpm }));
+  };
   /**
-   * Replaces one value's text in a saved score, so the notes and the rest of the stored score keep their original
-   * text. The Parser checks the edited score, which replaces the entry in place under the ID of its new content.
+   * Replaces values' text in a saved score, so the notes and the rest of the stored score keep their original text.
+   * The Parser checks the edited score, which replaces the entry in place under the ID of its new content. The
+   * researched copy stays as it was.
    */
   const rewrite = (
     id: string,
-    edit: (text: string, spans: Map<string, [number, number]>, score: unknown) => [[number, number], string],
+    edit: (text: string, spans: Map<string, [number, number]>, score: unknown) => [[number, number], string][],
   ): AnimationSummary => {
     database.exec("BEGIN IMMEDIATE");
     try {
@@ -129,8 +164,11 @@ export async function openLibrary(): Promise<AnimationLibrary> {
       if (text === null) throw new Error("The animation was not found.");
       const spans = new Map<string, [number, number]>();
       const score = decodeScoreJson(text, spans);
-      const [span, replacement] = edit(text, spans, score);
-      const edited = prepareAnimation(text.slice(0, span[0]) + replacement + text.slice(span[1]), readPassageJson);
+      // Replace from the end, so earlier spans keep their offsets.
+      const replacements = edit(text, spans, score).sort(([a], [b]) => b[0] - a[0]);
+      const editedText = replacements.reduce((result, [[start, end], replacement]) =>
+        result.slice(0, start) + replacement + result.slice(end), text);
+      const edited = prepareAnimation(editedText, readPassageJson);
       const { id: newId } = edited.summary;
       if (newId !== id) {
         if (database.prepare("SELECT 1 FROM animations WHERE id = ?").get(newId)) {
@@ -159,24 +197,31 @@ export async function openLibrary(): Promise<AnimationLibrary> {
         if (!span) throw new Error("The animation has no sections to edit.");
         const lineStart = text.lastIndexOf("\n", span[0]) + 1;
         const indent = /^[\t ]*/.exec(text.slice(lineStart, span[0]))![0];
-        return [span, formatSections(sections, indent)];
+        return [[span, formatSections(sections, indent)]];
       });
     },
-    setTempo: (id, tick, value) => {
-      const { startTick, bpm } = readTempoEdit(tick, value);
-      return rewrite(id, (_text, spans, score) => {
-        // Version 3 lists its tempos. Older formats have a single top-level bpm, which starts at tick 0.
-        const tempos = (score as { tempos?: { startTick: number }[] }).tempos;
-        const path = tempos
-          ? `Animation["tempos"][${tempos.findIndex(tempo => tempo.startTick === startTick)}]["bpm"]`
-          : startTick === 0 ? `Animation["bpm"]` : "";
-        const span = spans.get(path);
-        if (!span) throw new Error("The animation has no tempo starting there.");
-        return [span, bpm];
-      });
-    },
+    setTempo: (id, startTick, bpm) => setTempos(id, [{ startTick, bpm }]),
+    setTempos: (id, tempos) => setTempos(id, tempos),
+    researchedTempos,
     close: () => database.close(),
   };
+
+  function setTempos(id: string, tempos: readonly TempoEdit[]): AnimationSummary {
+    const edits = readTempoEdits(tempos);
+    const researched = new Map(researchedTempos(id).map(({ startTick, bpm }) => [startTick, bpm]));
+    return rewrite(id, (_text, spans, score) => edits.map(({ startTick, bpm }) => {
+      // A tempo can always go back to its researched BPM, even outside the limits for an edit.
+      const text = researched.get(startTick) === bpm ? String(bpm) : readTempoEdit(startTick, bpm).bpm;
+      // Version 3 lists its tempos. Older formats have a single top-level bpm, which starts at tick 0.
+      const list = (score as { tempos?: { startTick: number }[] }).tempos;
+      const path = list
+        ? `Animation["tempos"][${list.findIndex(tempo => tempo.startTick === startTick)}]["bpm"]`
+        : startTick === 0 ? `Animation["bpm"]` : "";
+      const span = spans.get(path);
+      if (!span) throw new Error("The animation has no tempo starting there.");
+      return [span, text];
+    }));
+  }
 }
 
 export async function removeAnimations(ids: readonly string[]): Promise<AnimationSummary[]> {
@@ -268,8 +313,9 @@ export async function replaceAnimation(oldId: string, text: string): Promise<Rep
       if (newId !== oldId && database.prepare("SELECT 1 FROM animations WHERE id = ?").get(newId)) {
         throw new Error(`The revised score is already saved as ${newId}. Nothing was replaced.`);
       }
-      database.prepare("UPDATE animations SET id = ?, score_json = ?, summary = ? WHERE id = ?")
-        .run(newId, revised.text, JSON.stringify(revised.summary), oldId);
+      // A replacement is new research, so it also becomes what the player's resets go back to.
+      database.prepare("UPDATE animations SET id = ?, score_json = ?, research_json = ?, summary = ? WHERE id = ?")
+        .run(newId, revised.text, revised.text, JSON.stringify(revised.summary), oldId);
       database.exec("COMMIT");
       return { status: newId === oldId ? "unchanged" : "replaced", previous, animation: revised.summary };
     } catch (error) {
@@ -304,23 +350,30 @@ async function connectLibrary(): Promise<DatabaseSync> {
     const readVersion = database.prepare("PRAGMA user_version");
     const currentVersion = readVersion.get()?.user_version;
     if (currentVersion === librarySchemaVersion) return database;
-    if (currentVersion !== 0) throw new Error("Unsupported animation library database version.");
+    if (typeof currentVersion !== "number" || currentVersion < 0 || currentVersion > librarySchemaVersion) {
+      throw new Error("Unsupported animation library database version.");
+    }
     await enableWal(database);
     database.exec("BEGIN IMMEDIATE");
     try {
-      // Another process may have initialized the database while this one waited.
+      // Another process may have initialized or upgraded the database while this one waited.
       const version = readVersion.get()?.user_version;
       if (version === 0) {
         database.exec(`CREATE TABLE animations (
           sequence INTEGER PRIMARY KEY,
           id TEXT NOT NULL UNIQUE,
           score_json TEXT NOT NULL,
+          research_json TEXT NOT NULL,
           summary TEXT NOT NULL
         ) STRICT`);
-        database.exec(`PRAGMA user_version = ${librarySchemaVersion}`);
+      } else if (version === 1) {
+        // Scores saved before version 2 count as researched as they stand.
+        database.exec("ALTER TABLE animations ADD COLUMN research_json TEXT NOT NULL DEFAULT ''");
+        database.exec("UPDATE animations SET research_json = score_json");
       } else if (version !== librarySchemaVersion) {
         throw new Error("Unsupported animation library database version.");
       }
+      database.exec(`PRAGMA user_version = ${librarySchemaVersion}`);
       database.exec("COMMIT");
     } catch (error) {
       if (database.isTransaction) database.exec("ROLLBACK");
@@ -349,9 +402,9 @@ async function enableWal(database: DatabaseSync): Promise<void> {
 
 function insertAnimation(database: DatabaseSync, { text, summary }: PreparedAnimation): SaveResult {
   const { changes } = database.prepare(`
-    INSERT INTO animations (id, score_json, summary)
-    VALUES (?, ?, ?)
+    INSERT INTO animations (id, score_json, research_json, summary)
+    VALUES (?, ?, ?, ?)
     ON CONFLICT (id) DO NOTHING
-  `).run(summary.id, text, JSON.stringify(summary));
+  `).run(summary.id, text, text, JSON.stringify(summary));
   return { status: Number(changes) === 0 ? "already-saved" : "saved", animation: summary };
 }

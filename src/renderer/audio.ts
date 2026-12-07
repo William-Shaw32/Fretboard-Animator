@@ -53,22 +53,27 @@ function createPassageBuffer(context: BaseAudioContext, passage: Passage): Audio
 /**
  * The metronome's clicks, timed exactly like notes that start on the same beats. By default there is one click
  * per notated beat, accented on the first beat of each bar. The settings can click every other beat, add a softer
- * click halfway through each beat, and accent every Nth click from the start instead of each bar, which
- * follows a part that cycles against the barlines, like a riff in 3 over bars of 4.
+ * click halfway through each beat, and accent every Nth audible click from the start instead of each bar, which
+ * follows a part that cycles against the barlines, like a riff in 3 over bars of 4. An accented in-between click
+ * sounds as a full accent.
  */
 export function metronomeClicks(passage: Passage, settings: MetronomeSettings = defaultMetronome): MetronomeClick[] {
   const { timing, ticksPerBeat } = passage;
   const step = settings.clicks === "double" && canClickEveryOtherBeat(passage) ? 2 : 1;
+  const { accent } = settings;
   const clicks: MetronomeClick[] = [];
+  // Every audible click counts toward "every N clicks", the soft ones between beats included.
   let count = 0;
+  const add = (tick: number, firstInBar: boolean, between: boolean): void => {
+    const downbeat = accent === "bar" ? firstInBar : accent === "none" ? false : count % accent === 0;
+    clicks.push({ time: timing.secondsAtTick(tick), downbeat, ...(between && !downbeat ? { soft: true } : {}) });
+    count++;
+  };
   for (const bar of timing.bars) {
     for (let beat = 0; beat < bar.beatsPerBar; beat += step) {
       const tick = bar.startTick + beat * ticksPerBeat;
-      const { accent } = settings;
-      const downbeat = accent === "bar" ? beat === 0 : accent === "none" ? false : count % accent === 0;
-      clicks.push({ time: timing.secondsAtTick(tick), downbeat });
-      count++;
-      if (settings.clicks === "half") clicks.push({ time: timing.secondsAtTick(tick + ticksPerBeat / 2), downbeat: false, soft: true });
+      add(tick, beat === 0, false);
+      if (settings.clicks === "half") add(tick + ticksPerBeat / 2, false, true);
     }
   }
   return clicks;

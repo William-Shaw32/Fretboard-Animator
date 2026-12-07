@@ -7,7 +7,8 @@ interface AnimationLibrary {
   list(): Promise<AnimationSummary[]>;
   read(id: string): Promise<string | null>;
   setSections(id: string, sections: SectionEdit[]): Promise<AnimationSummary>;
-  setTempo(id: string, startTick: number, bpm: number): Promise<AnimationSummary>;
+  setTempos(id: string, tempos: TempoEdit[]): Promise<AnimationSummary>;
+  researchedTempos(id: string): Promise<TempoEdit[]>;
 }
 
 export interface SectionEdit {
@@ -15,11 +16,19 @@ export interface SectionEdit {
   startTick: number;
 }
 
+/** The BPM of the tempo that starts at `startTick`. */
+export interface TempoEdit {
+  startTick: number;
+  bpm: number;
+}
+
 export interface LibraryControls {
   /** Saves an animation's edited sections and returns its new ID. The open animation stays open. */
   setSections(id: string, sections: SectionEdit[]): Promise<string>;
-  /** Saves the BPM of the tempo starting at `startTick` and returns the animation's new ID and score, to reload it. */
-  setTempo(id: string, startTick: number, bpm: number): Promise<{ id: string; json: string }>;
+  /** Saves the BPMs of tempos, in one save, and returns the animation's new ID and score, to reload it. */
+  setTempos(id: string, tempos: TempoEdit[]): Promise<{ id: string; json: string }>;
+  /** The tempos as researched, before any edits in the player. */
+  researchedTempos(id: string): Promise<TempoEdit[]>;
 }
 
 declare global {
@@ -164,16 +173,11 @@ export function mountLibrary(openAnimation: (json: string, id: string) => void):
     }
   };
 
-  /** Marks the open animation, and any closed group that hides it. */
+  /** Marks the open animation. */
   const markSelection = (): void => {
     for (const [id, button] of buttons) {
       if (id === selectedId) button.setAttribute("aria-current", "true");
       else button.removeAttribute("aria-current");
-    }
-    for (const header of list.querySelectorAll<HTMLButtonElement>(".group-button")) {
-      const group = header.parentElement!;
-      const holds = Boolean(selectedId && group.querySelector(`[data-animation-id="${selectedId}"]`));
-      header.classList.toggle("holds-current", holds && header.getAttribute("aria-expanded") === "false");
     }
   };
 
@@ -349,11 +353,12 @@ export function mountLibrary(openAnimation: (json: string, id: string) => void):
 
   return {
     setSections: async (id, sections) => keepSelected(id, (await api.setSections(id, sections)).id),
-    setTempo: async (id, startTick, bpm) => {
-      const newId = keepSelected(id, (await api.setTempo(id, startTick, bpm)).id);
+    setTempos: async (id, tempos) => {
+      const newId = keepSelected(id, (await api.setTempos(id, tempos)).id);
       const json = await api.read(newId);
       if (json === null) throw new Error("The edited animation could not be read back.");
       return { id: newId, json };
     },
+    researchedTempos: id => api.researchedTempos(id),
   };
 }

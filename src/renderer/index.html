@@ -98,12 +98,12 @@
                   </svg>
                 </button>
                 <div class="metronome-group">
-                <button id="metronome-button" class="metronome-button" type="button" aria-pressed="false" aria-keyshortcuts="M" title="Metronome (M). Right-click for options." disabled>
+                <button id="metronome-button" class="metronome-button" type="button" aria-label="Metronome" aria-pressed="false" aria-keyshortcuts="M" title="Metronome (M). Right-click for options." disabled>
                   <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
                     <path d="M7.45 3h5.1l3.2 14H4.25L7.45 3Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
                     <path d="M5.5 13.5h9M10 13.5l4.1-7.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
                   </svg>
-                  <span>Metronome</span>
+                  <span class="metronome-label">Metronome</span>
                   <span class="metronome-light" aria-hidden="true"></span>
                 </button>
                 <button id="metronome-options-button" class="metronome-options-button" type="button" aria-label="Metronome options"
@@ -132,6 +132,10 @@
                 </div>
               </div>
               <dl class="playback-readouts">
+                <div id="section-readout-group" class="readout-group section-readout" hidden>
+                  <dt>Section</dt>
+                  <dd id="section-readout">—</dd>
+                </div>
                 <div class="readout-group tempo-readout">
                   <dt><label for="tempo-field">Tempo</label></dt>
                   <dd>
@@ -141,9 +145,9 @@
                     <span class="tempo-unit" aria-hidden="true">BPM</span>
                   </dd>
                 </div>
-                <div id="section-readout-group" class="readout-group section-readout" hidden>
-                  <dt>Section</dt>
-                  <dd id="section-readout">—</dd>
+                <div class="readout-group meter-readout">
+                  <dt>Time Sig</dt>
+                  <dd id="meter-readout">—</dd>
                 </div>
                 <div class="readout-group measure-readout">
                   <dt>Measure</dt>

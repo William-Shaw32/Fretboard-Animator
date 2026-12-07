@@ -1,9 +1,12 @@
-import type { SectionEdit } from "./library-view.js";
+import type { SectionEdit, TempoEdit } from "./library-view.js";
 
-/** A saved state to go back to: the sections before a section edit, or a tempo's BPM before a tempo edit. */
+/**
+ * A saved state to go back to: the sections before a section edit, or the BPMs of the tempos a tempo edit or reset
+ * changed.
+ */
 export type ScoreEdit =
   | { kind: "sections"; sections: SectionEdit[] }
-  | { kind: "tempo"; startTick: number; bpm: number };
+  | { kind: "tempo"; tempos: TempoEdit[] };
 
 export type HistoryStep = "edit" | "undo" | "redo";
 
