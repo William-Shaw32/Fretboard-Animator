@@ -617,6 +617,72 @@ h1, h2, p, dl, dd { margin: 0; }
   transform: scale(calc(1 + .35 * var(--beat, 1)));
 }
 
+/* The options button sits against the Metronome button's right edge, as one control. */
+.metronome-group {
+  position: relative;
+  display: inline-flex;
+}
+
+.metronome-group .metronome-button {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.metronome-options-button {
+  width: 26px;
+  height: 42px;
+  display: inline-grid;
+  place-items: center;
+  margin-left: -1px;
+  border: 1px solid #414141;
+  border-radius: 0 9px 9px 0;
+  color: #a9a9a9;
+  background: #272727;
+  box-shadow: 0 1px 0 #ffffff0a inset;
+  transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease;
+}
+
+.metronome-options-button:hover, .metronome-options-button[aria-expanded="true"] {
+  color: var(--paper);
+  background: #353535;
+  border-color: #575757;
+}
+
+/* Opens upward, since the transport sits at the bottom of the player. */
+.metronome-options {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 20;
+  width: 236px;
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #3c3c3c;
+  border-radius: 9px;
+  background: #1f1f1f;
+  box-shadow: 0 10px 30px #000a;
+}
+
+.metronome-options[hidden] { display: none; }
+
+.metronome-option {
+  display: grid;
+  gap: 4px;
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.metronome-option select {
+  padding: 5px 6px;
+  border: 1px solid #3a3a3a;
+  border-radius: 6px;
+  color: var(--paper);
+  background: #161616;
+  font: inherit;
+  font-size: 12.5px;
+}
+
 .play-button:active, .restart-button:active, .metronome-button:active { transform: translateY(1px); }
 
 .playback-readouts {

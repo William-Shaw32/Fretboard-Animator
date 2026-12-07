@@ -1,7 +1,11 @@
-import { PassagePlayer } from "./audio.js";
+import { canClickEveryOtherBeat, metronomeClicks, PassagePlayer, type MetronomeClick, type MetronomeSettings } from "./audio.js";
 import { EditHistory, type HistoryStep } from "./edit-history.js";
 import { FretboardView, type FretboardMode } from "./fretboard.js";
+import { animationKey } from "./library-tree.js";
 import { mountLibrary } from "./library-view.js";
+import {
+  loadMetronomeSettings, maxAccentEvery, readClickAccent, readClickSpacing, saveMetronomeSettings,
+} from "./metronome-settings.js";
 import { noteAt, readPassageJson, type Passage, type TimedNote } from "./score.js";
 import { mountSectionStrip, type SectionStrip } from "./section-strip.js";
 import { formatBpm, mountTempoField } from "./tempo-field.js";
@@ -54,6 +58,39 @@ function showMetronome(button: HTMLElement): void {
   button.setAttribute("aria-pressed", String(metronomeOn));
 }
 
+const metronomeOptionsButton = required<HTMLButtonElement>("metronome-options-button");
+const metronomeOptions = required("metronome-options");
+const clicksSelect = required<HTMLSelectElement>("metronome-clicks");
+const accentSelect = required<HTMLSelectElement>("metronome-accent");
+
+for (let every = 2; every <= maxAccentEvery; every++) accentSelect.add(new Option(`Every ${every} clicks`, String(every)));
+
+/** Opens or closes the metronome options panel, which opens above the Metronome button. */
+function showMetronomeOptions(open: boolean, returnFocus = false): void {
+  if (open && metronomeOptionsButton.disabled) return;
+  metronomeOptions.hidden = !open;
+  metronomeOptionsButton.setAttribute("aria-expanded", String(open));
+  if (open) clicksSelect.focus();
+  else if (returnFocus) metronomeOptionsButton.focus();
+}
+
+metronomeOptionsButton.addEventListener("click", () => showMetronomeOptions(metronomeOptions.hasAttribute("hidden")));
+required("metronome-button").addEventListener("contextmenu", event => {
+  event.preventDefault();
+  showMetronomeOptions(true);
+});
+document.addEventListener("pointerdown", event => {
+  if (!metronomeOptions.hasAttribute("hidden") && !(event.target instanceof Node && event.target.parentElement?.closest(".metronome-group"))) {
+    showMetronomeOptions(false);
+  }
+});
+metronomeOptions.addEventListener("keydown", event => {
+  if (event.key !== "Escape") return;
+  event.preventDefault();
+  event.stopPropagation();
+  showMetronomeOptions(false, true);
+});
+
 /**
  * The state before any animation is opened: an empty full neck in standard bass tuning. Fields with nothing to
  * show are blank but keep their space, so opening an animation fills them in without moving anything. The
@@ -84,6 +121,9 @@ function mountEmpty(): () => void {
   metronomeButton.disabled = false;
   metronomeButton.style.setProperty("--beat", String(metronomeOn ? 1 : 0));
   showMetronome(metronomeButton);
+  // Click spacing and accents belong to each animation, so they wait until one is open.
+  showMetronomeOptions(false);
+  metronomeOptionsButton.disabled = true;
   const toggle = (): void => {
     metronomeOn = !metronomeOn;
     showMetronome(metronomeButton);
@@ -182,7 +222,52 @@ function mount(passage: Passage, id: string, resume?: Resume): () => void {
     status.textContent = "Playback finished.";
   });
   player.setMetronome(metronomeOn);
-  const { timing, ticksPerBeat } = passage;
+  const { timing } = passage;
+
+  // How the metronome clicks for this animation, as the player last set it.
+  const metronomeKey = animationKey({ ...passage, id: "" });
+  let clickSettings = loadMetronomeSettings(metronomeKey);
+  // The loud clicks, which the light pulses with. Soft clicks between beats don't flash it.
+  let pulses: MetronomeClick[] = [];
+  function applyClickSettings(settings: MetronomeSettings): void {
+    clickSettings = settings;
+    player.setClickSettings(settings);
+    pulses = metronomeClicks(passage, settings).filter(click => !click.soft);
+    clicksSelect.value = settings.clicks;
+    accentSelect.value = String(settings.accent);
+  }
+  applyClickSettings(clickSettings);
+  clicksSelect.querySelector<HTMLOptionElement>('option[value="double"]')!.disabled = !canClickEveryOtherBeat(passage);
+  metronomeOptionsButton.disabled = false;
+  const changeClicks = (settings: MetronomeSettings, message: string): void => {
+    applyClickSettings(settings);
+    saveMetronomeSettings(metronomeKey, settings);
+    status.textContent = message;
+    refresh();
+  };
+  clicksSelect.addEventListener("change", () => {
+    const clicks = readClickSpacing(clicksSelect.value);
+    changeClicks({ ...clickSettings, clicks }, `Metronome clicks ${clicksSelect.selectedOptions[0].text.toLowerCase()}.`);
+  }, { signal });
+  accentSelect.addEventListener("change", () => {
+    const accent = readClickAccent(accentSelect.value);
+    changeClicks({ ...clickSettings, accent }, `Metronome accent: ${accentSelect.selectedOptions[0].text.toLowerCase()}.`);
+  }, { signal });
+
+  /** The last loud click at or before a position, by binary search. */
+  function pulseAt(position: number): number {
+    let low = 0;
+    let high = pulses.length - 1;
+    let found = -1;
+    while (low <= high) {
+      const middle = (low + high) >> 1;
+      if (pulses[middle].time <= position) {
+        found = middle;
+        low = middle + 1;
+      } else high = middle - 1;
+    }
+    return found;
+  }
 
   let frameId = 0;
   let starting = false;
@@ -242,11 +327,13 @@ function mount(passage: Passage, id: string, resume?: Resume): () => void {
     let beatLevel = metronomeOn ? 1 : 0;
     let downbeat = false;
     if (metronomeOn && player.playing && !reduceMotion.matches) {
-      const clickTick = measure.startTick + (beat - 1) * ticksPerBeat;
-      const start = timing.secondsAtTick(clickTick);
-      const end = timing.secondsAtTick(clickTick + ticksPerBeat);
-      beatLevel = Math.max(0, 1 - Math.max(0, position - start) / ((end - start) * 0.3));
-      downbeat = beat === 1;
+      const index = pulseAt(position);
+      if (index >= 0) {
+        const { time: start, downbeat: accented } = pulses[index];
+        const end = pulses[index + 1]?.time ?? passage.duration;
+        beatLevel = Math.max(0, 1 - Math.max(0, position - start) / ((end - start) * 0.3));
+        downbeat = accented;
+      }
     }
     const level = Math.round(beatLevel * 40) / 40;
     if (shownBeat !== level) {

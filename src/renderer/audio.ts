@@ -13,7 +13,28 @@ interface Voice extends Layer {
 
 export interface MetronomeClick {
   time: number;
+  /** Accented: higher and louder. */
   downbeat: boolean;
+  /** A quieter click between beats. */
+  soft?: boolean;
+}
+
+/** How often the metronome clicks: on every beat, also halfway between beats, or on every other beat. */
+export type ClickSpacing = "beat" | "half" | "double";
+
+/** Which clicks are accented: the first of each bar, none, or every Nth click counted from the start. */
+export type ClickAccent = "bar" | "none" | number;
+
+export interface MetronomeSettings {
+  clicks: ClickSpacing;
+  accent: ClickAccent;
+}
+
+export const defaultMetronome: Readonly<MetronomeSettings> = { clicks: "beat", accent: "bar" };
+
+/** Every other beat only works when every bar has an even number of beats, so the clicks stay evenly spaced. */
+export function canClickEveryOtherBeat(passage: Passage): boolean {
+  return passage.timing.bars.every(bar => bar.beatsPerBar % 2 === 0);
 }
 
 // 512 MiB per buffer holds about 46 minutes at 48 kHz, which renders in a few seconds.
@@ -29,22 +50,37 @@ function createPassageBuffer(context: BaseAudioContext, passage: Passage): Audio
   return context.createBuffer(1, sampleCount, rate);
 }
 
-/** One click per notated pulse, timed exactly like a note that starts on that pulse. */
-export function metronomeClicks(passage: Passage): MetronomeClick[] {
+/**
+ * The metronome's clicks, timed exactly like notes that start on the same beats. By default there is one click
+ * per notated beat, accented on the first beat of each bar. The settings can click every other beat, add a softer
+ * click halfway through each beat, and accent every Nth click from the start instead of each bar, which
+ * follows a part that cycles against the barlines, like a riff in 3 over bars of 4.
+ */
+export function metronomeClicks(passage: Passage, settings: MetronomeSettings = defaultMetronome): MetronomeClick[] {
   const { timing, ticksPerBeat } = passage;
-  return timing.bars.flatMap(bar => Array.from({ length: bar.beatsPerBar }, (_, beat) => ({
-    time: timing.secondsAtTick(bar.startTick + beat * ticksPerBeat),
-    downbeat: beat === 0,
-  })));
+  const step = settings.clicks === "double" && canClickEveryOtherBeat(passage) ? 2 : 1;
+  const clicks: MetronomeClick[] = [];
+  let count = 0;
+  for (const bar of timing.bars) {
+    for (let beat = 0; beat < bar.beatsPerBar; beat += step) {
+      const tick = bar.startTick + beat * ticksPerBeat;
+      const { accent } = settings;
+      const downbeat = accent === "bar" ? beat === 0 : accent === "none" ? false : count % accent === 0;
+      clicks.push({ time: timing.secondsAtTick(tick), downbeat });
+      count++;
+      if (settings.clicks === "half") clicks.push({ time: timing.secondsAtTick(tick + ticksPerBeat / 2), downbeat: false, soft: true });
+    }
+  }
+  return clicks;
 }
 
-/** Mixes short sine ticks into the samples. The first beat of each bar is higher and louder. */
+/** Mixes short sine ticks into the samples. Accented clicks are higher and louder, and soft ones quieter. */
 export function writeClicks(samples: Float32Array, rate: number, clicks: readonly MetronomeClick[]): void {
-  for (const { time, downbeat } of clicks) {
+  for (const { time, downbeat, soft } of clicks) {
     const first = Math.round(time * rate);
     const last = Math.min(samples.length, first + Math.round(clickSeconds * rate));
     const angularFrequency = 2 * Math.PI * (downbeat ? 1760 : 1320);
-    const level = downbeat ? 0.34 : 0.24;
+    const level = downbeat ? 0.34 : soft ? 0.1 : 0.24;
     const decay = downbeat ? 0.011 : 0.008;
     for (let sample = first; sample < last; sample++) {
       const elapsed = (sample - first) / rate;
@@ -54,9 +90,9 @@ export function writeClicks(samples: Float32Array, rate: number, clicks: readonl
   }
 }
 
-function renderClicks(context: BaseAudioContext, passage: Passage): AudioBuffer {
+function renderClicks(context: BaseAudioContext, passage: Passage, settings: MetronomeSettings): AudioBuffer {
   const buffer = createPassageBuffer(context, passage);
-  writeClicks(buffer.getChannelData(0), buffer.sampleRate, metronomeClicks(passage));
+  writeClicks(buffer.getChannelData(0), buffer.sampleRate, metronomeClicks(passage, settings));
   return buffer;
 }
 
@@ -166,6 +202,7 @@ export class PassagePlayer {
   private pausedAt = 0;
   private playRequest = 0;
   private metronome = false;
+  private clickSettings: MetronomeSettings = defaultMetronome;
   private rendering?: Promise<void>;
   private disposed = false;
 
@@ -196,7 +233,7 @@ export class PassagePlayer {
       if (!buffer) return;
       this.buffer = buffer;
     }
-    if (this.metronome && !this.disposed) this.clickBuffer ??= renderClicks(context, this.passage);
+    if (this.metronome && !this.disposed) this.clickBuffer ??= renderClicks(context, this.passage, this.clickSettings);
   }
 
   get position(): number {
@@ -249,6 +286,20 @@ export class PassagePlayer {
     }
   }
 
+  /** Changes how the metronome clicks. While playing, the new clicks take over at the current position. */
+  setClickSettings(settings: MetronomeSettings): void {
+    this.clickSettings = settings;
+    this.clickBuffer = undefined;
+    const voice = this.voice;
+    const context = this.context;
+    if (!voice || !context || !voice.click) return;
+    // Hand over to the new click track a moment ahead, at the same instant on the context clock.
+    const when = context.currentTime + 0.03;
+    voice.click.source.stop(when);
+    voice.click = undefined;
+    this.startClicks(context, voice, when);
+  }
+
   dispose(): void {
     this.disposed = true;
     this.pause();
@@ -283,7 +334,7 @@ export class PassagePlayer {
   }
 
   private startClicks(context: AudioContext, voice: Voice, when: number): void {
-    const buffer = this.clickBuffer ??= renderClicks(context, this.passage);
+    const buffer = this.clickBuffer ??= renderClicks(context, this.passage, this.clickSettings);
     // Both sources run on the context clock, so equal positions at equal times stay sample-aligned.
     const offset = voice.offset + (when - voice.startedAt);
     if (offset >= buffer.duration) return;

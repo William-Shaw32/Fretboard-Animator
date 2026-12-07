@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { metronomeClicks, writeClicks } from "../dist/renderer/audio.js";
+import { canClickEveryOtherBeat, metronomeClicks, writeClicks } from "../dist/renderer/audio.js";
 import { readPassageJson } from "../dist/renderer/score.js";
 import { describePosition, snapTick } from "../dist/renderer/timeline.js";
 
@@ -88,4 +88,31 @@ test("rendered clicks sound only near their beats, with louder downbeats", () =>
   }
   assert.ok(peak(0, clickLength) > peak(rate / 2, rate / 2 + clickLength), "the downbeat is louder");
   assert.ok(peak(0, samples.length) < 0.35, "clicks leave headroom for the notes");
+});
+
+test("click spacing and accent settings change only the clicks", () => {
+  // The example: 120 BPM, 4 beats per bar, 2 bars, so a beat every half second.
+  const pattern = (settings) => metronomeClicks(example, settings)
+    .map(({ time, downbeat, soft }) => `${time}${downbeat ? "!" : soft ? "~" : ""}`).join(" ");
+  assert.equal(pattern({ clicks: "beat", accent: "bar" }), "0! 0.5 1 1.5 2! 2.5 3 3.5");
+  // Accent every 3 runs across the barlines from the first beat, like a riff in 3 over bars of 4.
+  assert.equal(pattern({ clicks: "beat", accent: 3 }), "0! 0.5 1 1.5! 2 2.5 3! 3.5");
+  assert.equal(pattern({ clicks: "beat", accent: "none" }), "0 0.5 1 1.5 2 2.5 3 3.5");
+  // Half beats add quieter clicks between the beats, and the accent still counts the beats.
+  assert.equal(pattern({ clicks: "half", accent: "bar" }), "0! 0.25~ 0.5 0.75~ 1 1.25~ 1.5 1.75~ 2! 2.25~ 2.5 2.75~ 3 3.25~ 3.5 3.75~");
+  // Every other beat, with the accent counted in clicks.
+  assert.equal(pattern({ clicks: "double", accent: "bar" }), "0! 1 2! 3");
+  assert.equal(pattern({ clicks: "double", accent: 3 }), "0! 1 2 3!");
+
+  // A bar with an odd number of beats can't click every other beat evenly, so it clicks every beat instead.
+  const waltz = readPassageJson(JSON.stringify({ ...JSON.parse(exampleJson), beatsPerBar: 3, bars: [[], []] }));
+  assert.equal(canClickEveryOtherBeat(example), true);
+  assert.equal(canClickEveryOtherBeat(waltz), false);
+  assert.equal(metronomeClicks(waltz, { clicks: "double", accent: "bar" }).length, 6);
+
+  // Soft clicks are quieter than beats.
+  const samples = new Float32Array(Math.ceil(example.duration * rate));
+  writeClicks(samples, rate, metronomeClicks(example, { clicks: "half", accent: "none" }));
+  const peak = (time) => samples.subarray(Math.round(time * rate), Math.round((time + 0.045) * rate)).reduce((max, value) => Math.max(max, Math.abs(value)), 0);
+  assert.ok(peak(0.25) < peak(0.5) / 2);
 });
