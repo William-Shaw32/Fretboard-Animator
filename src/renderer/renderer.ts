@@ -3,7 +3,7 @@ import { FretboardView, type FretboardMode } from "./fretboard.js";
 import { mountLibrary } from "./library-view.js";
 import { noteAt, readPassageJson, type Passage, type TimedNote } from "./score.js";
 import { mountSectionStrip, type SectionStrip } from "./section-strip.js";
-import { describePosition, mountTimeline, type Timeline } from "./timeline.js";
+import { describeTick, meterLabel, mountTimeline, type Timeline } from "./timeline.js";
 
 function required<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -102,6 +102,17 @@ function formatTime(seconds: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
+const tempoBeatNames: Readonly<Record<string, string>> = {
+  "1/1": "whole note",
+  "1/2": "half note",
+  "1/4": "quarter note",
+  "1/8": "eighth note",
+  "1/16": "sixteenth note",
+  "3/4": "dotted half",
+  "3/8": "dotted quarter",
+  "3/16": "dotted eighth",
+};
+
 function mount(passage: Passage, id: string): () => void {
   let animationId = id;
   const canvas = required<HTMLCanvasElement>("fretboard");
@@ -116,6 +127,7 @@ function mount(passage: Passage, id: string): () => void {
   const sectionReadout = required("section-readout");
   const sectionReadoutGroup = required("section-readout-group");
   const noteReadout = required("note-readout");
+  const pieceDetail = required("piece-detail");
   const status = required("transport-status");
   const fitButton = required<HTMLButtonElement>("fit-button");
   const fullButton = required<HTMLButtonElement>("full-button");
@@ -136,7 +148,6 @@ function mount(passage: Passage, id: string): () => void {
   updateText("piece-title", passage.title);
   updateText("piece-credit", passage.artist);
   const instrument = passage.performer ? `${passage.performer} on ${passage.instrument.toLowerCase()}` : passage.instrument;
-  updateText("piece-detail", `${instrument} · ${passage.bpm} BPM`);
   updateText("piece-range", [passage.section, passage.recordingRange].filter(Boolean).join(" · "));
   showInstrument(passage.instrument);
   showTuning(passage.tuning);
@@ -152,7 +163,7 @@ function mount(passage: Passage, id: string): () => void {
     status.textContent = "Playback finished.";
   });
   player.setMetronome(metronomeOn);
-  const beatDuration = 60 / passage.bpm;
+  const { timing, ticksPerBeat } = passage;
 
   let frameId = 0;
   let starting = false;
@@ -183,12 +194,19 @@ function mount(passage: Passage, id: string): () => void {
       elapsed.textContent = time;
     }
     // Bar and beat, like a DAW's position display: 44.1 is bar 44, beat 1.
-    const { bar, beat } = describePosition(passage, position);
+    const tick = timing.tickAtSeconds(position);
+    const { bar, beat } = describeTick(passage, tick);
+    const measure = timing.bars[bar - 1];
     const barText = `${String(bar).padStart(2, "0")}.${beat} / ${String(passage.bars.length).padStart(2, "0")}`;
     if (shownBar !== barText) {
       shownBar = barText;
       barReadout.textContent = barText;
     }
+    const { bpm, beatUnit } = timing.bpmAtTick(tick);
+    const namedTempoUnit = beatUnit && (beatUnit !== "1/4" || beatUnit !== measure.beatUnit);
+    const tempoUnit = namedTempoUnit ? ` (${tempoBeatNames[beatUnit] ?? `${beatUnit} note`})` : "";
+    const detail = [instrument, meterLabel(measure), `${bpm} BPM${tempoUnit}`].filter(Boolean).join(" · ");
+    if (pieceDetail.textContent !== detail) pieceDetail.textContent = detail;
     strip?.update(position);
     const note = noteAt(passage, position);
     const attack = note && player.playing && !reduceMotion.matches
@@ -202,10 +220,11 @@ function mount(passage: Passage, id: string): () => void {
     let beatLevel = metronomeOn ? 1 : 0;
     let downbeat = false;
     if (metronomeOn && player.playing && !reduceMotion.matches) {
-      const beats = position / beatDuration + 1e-9;
-      const beat = Math.floor(beats);
-      beatLevel = Math.max(0, 1 - (beats - beat) / 0.3);
-      downbeat = beat % passage.beatsPerBar === 0;
+      const clickTick = measure.startTick + (beat - 1) * ticksPerBeat;
+      const start = timing.secondsAtTick(clickTick);
+      const end = timing.secondsAtTick(clickTick + ticksPerBeat);
+      beatLevel = Math.max(0, 1 - Math.max(0, position - start) / ((end - start) * 0.3));
+      downbeat = beat === 1;
     }
     const level = Math.round(beatLevel * 40) / 40;
     if (shownBeat !== level) {

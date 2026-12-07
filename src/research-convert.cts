@@ -2,9 +2,9 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import type { Passage } from "./renderer/score.js" with { "resolution-mode": "import" };
 import { compareEvidence } from "./research-check.cjs";
-import { greatestCommonDivisor, readEvidence, safeEvidenceInteger, type EvidenceBeat } from "./research-evidence.cjs";
+import { greatestCommonDivisor, metersByBar, readEvidence, safeEvidenceInteger, type EvidenceBeat } from "./research-evidence.cjs";
 
-const generatedKeys = ["schemaVersion", "bpm", "beatsPerBar", "ticksPerBeat", "bars", "sections"];
+const generatedKeys = ["schemaVersion", "bpm", "beatsPerBar", "ticksPerBeat", "timeSignatures", "tempos", "bars", "sections"];
 
 export async function convertEvidence(evidenceText: string, metadataText: string): Promise<string> {
   const { decodeScoreJson } = await import("./renderer/score-json.js");
@@ -17,20 +17,21 @@ export async function convertEvidence(evidenceText: string, metadataText: string
   const evidence = readEvidence(evidenceText);
   if (!evidence.rows.length) throw new Error("The evidence needs at least one bar of notes or explicit rests.");
 
-  // Use exact denominators, including section positions that can fall between note attacks.
+  // Use exact denominators, including changes and markers that can fall between note attacks.
+  const longestBar = evidence.meters.reduce((maximum, meter) => Math.max(maximum, meter.beatsPerBar), 0);
   let grid = 1n;
   function includeInGrid(beat: EvidenceBeat, where: string): void {
     grid = (grid / greatestCommonDivisor(grid, beat.denominator)) * beat.denominator;
-    safeEvidenceInteger(grid * BigInt(evidence.beatsPerBar), `${where}: the exact tick grid per measure`);
+    safeEvidenceInteger(grid * BigInt(longestBar), `${where}: the exact tick grid per measure`);
   }
   for (const { where, onset, length } of evidence.rows) {
     includeInGrid(onset, where);
     includeInGrid(length, where);
   }
   for (const { where, onset } of evidence.sections) includeInGrid(onset, where);
+  for (const { where, onset } of evidence.tempos) includeInGrid(onset, where);
 
   const ticksPerBeat = Number(grid);
-  const ticksPerBar = evidence.beatsPerBar * ticksPerBeat;
   function ticks(beat: EvidenceBeat, where: string): number {
     return safeEvidenceInteger(beat.numerator * (grid / beat.denominator), `${where}: ${beat.text} beats in ticks`);
   }
@@ -43,26 +44,40 @@ export async function convertEvidence(evidenceText: string, metadataText: string
     }
     if (position) bars[bar - 1].push([ticks(onset, where), ticks(length, where), position.string, position.fret]);
   }
-  safeEvidenceInteger(BigInt(bars.length) * BigInt(ticksPerBar), "The total tick count on the exact grid");
-
-  const sections = evidence.sections.map(({ where, bar, onset, label }) => {
-    const offset = ticks(onset, where);
-    if (bar > bars.length || offset >= ticksPerBar) {
-      throw new Error(`${where}: the section must start inside one of the evidence bars.`);
-    }
-    return { label, startTick: (bar - 1) * ticksPerBar + offset };
+  const lastMeter = evidence.meters.at(-1)!;
+  if (lastMeter.bar > bars.length) throw new Error(`${lastMeter.where}: the meter change must start inside one of the evidence bars.`);
+  const meterByBar = metersByBar(evidence.meters, bars.length);
+  let nextBarTick = 0n;
+  const barStarts = meterByBar.map(({ beatsPerBar }) => {
+    const startTick = Number(nextBarTick);
+    nextBarTick += BigInt(beatsPerBar) * grid;
+    safeEvidenceInteger(nextBarTick, "The total tick count on the exact grid");
+    return startTick;
   });
 
+  function eventTick(where: string, bar: number, onset: EvidenceBeat, event: string): number {
+    const offset = ticks(onset, where);
+    const meter = meterByBar[bar - 1];
+    if (!meter || offset >= meter.beatsPerBar * ticksPerBeat) {
+      throw new Error(`${where}: the ${event} must start inside one of the evidence bars.`);
+    }
+    return barStarts[bar - 1] + offset;
+  }
+  const sections = evidence.sections.map(({ where, bar, onset, label }) => ({ label, startTick: eventTick(where, bar, onset, "section") }));
+  const timeSignatures = evidence.meters.map(({ bar, numerator, denominator, beatUnit }) => ({ bar, numerator, denominator, beatUnit }));
+  // The score grammar requires decimal BPM notation, even where JSON.stringify would use an exponent.
+  const tempos = evidence.tempos.map(({ where, bar, onset, bpmText, beatUnit }) =>
+    `    { "startTick": ${eventTick(where, bar, onset, "tempo")}, "bpm": ${bpmText}, "beatUnit": ${JSON.stringify(beatUnit)} }`);
+
   const body = JSON.stringify({
-    schemaVersion: sections.length ? 2 : 1,
+    schemaVersion: 3,
     ...metadata,
-    beatsPerBar: evidence.beatsPerBar,
     ticksPerBeat,
+    timeSignatures,
     bars,
     ...(sections.length ? { sections } : {}),
   }, null, 2);
-  // The score grammar requires decimal BPM notation, even where JSON.stringify would use an exponent.
-  const candidate = `{\n  "bpm": ${evidence.bpmText},${body.slice(1)}\n`;
+  const candidate = `{\n  "tempos": [\n${tempos.join(",\n")}\n  ],${body.slice(1)}\n`;
   const passage = readPassageJson(candidate);
   const problems = compareEvidence(passage, evidence);
   if (problems.length) throw new Error(problems.join("\n"));

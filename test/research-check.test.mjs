@@ -138,6 +138,36 @@ test("misplaced, mislabelled, missing, and extra sections are reported", () => {
   assert.ok(checkEvidence(sectioned, sectionEvidence.replace("@section 2 1/2 Fill Answer", "@section 2 1/2")).some((p) => p.includes("@section needs")));
 });
 
+test("v3 checks the written meter and explicit tempo changes on a variable bar grid", () => {
+  const { bpm, beatsPerBar, ...oldScore } = JSON.parse(score);
+  const versionThree = {
+    ...oldScore, schemaVersion: 3, ticksPerBeat: 2, bars: [[], [], []],
+    timeSignatures: [
+      { bar: 1, numerator: 4, denominator: 4, beatUnit: "1/4" },
+      { bar: 2, numerator: 3, denominator: 4, beatUnit: "1/4" },
+      { bar: 3, numerator: 6, denominator: 8, beatUnit: "3/8" },
+    ],
+    tempos: [{ startTick: 0, bpm: 120, beatUnit: "1/4" }, { startTick: 15, bpm: 90, beatUnit: "1/8" }],
+    sections: [{ label: "Final", startTick: 16 }],
+  };
+  const v3 = readPassageJson(JSON.stringify(versionThree));
+  const timedEvidence = `@tempo 120 1/4 4/4
+@meter 2 3/4 1/4
+@meter 3 6/8 3/8
+@tempo-change 3 1/2 90 1/8
+@section 3 1 Final
+1 0 4 - -
+2 0 3 - -
+3 0 2 - -
+`;
+  assert.deepEqual(checkEvidence(v3, timedEvidence), []);
+  assert.deepEqual(checkEvidence(v3, timedEvidence.replace("90 1/8", "90 2/16")), []);
+  assert.match(checkEvidence(v3, timedEvidence.replace("3/4 1/4", "6/8 1/4"))[0], /expected 6\/8.*JSON has 3\/4/);
+  assert.match(checkEvidence(v3, timedEvidence.replace("90 1/8", "90 1/4"))[0], /expected 90 BPM \(1\/4\)/);
+  assert.match(checkEvidence(v3, timedEvidence.replace("3 1/2 90", "3 1 90"))[0], /expected .*tick 16.*JSON has .*tick 15/);
+  assert.match(checkEvidence(v3, timedEvidence.replace("@tempo-change 3 1/2 90 1/8\n", ""))[0], /no matching tempo row/);
+});
+
 test("the command prints the timeline and sets its exit code", () => {
   const dir = mkdtempSync(join(tmpdir(), "research-check-"));
   try {

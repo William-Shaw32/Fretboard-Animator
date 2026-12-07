@@ -55,7 +55,8 @@ export function decodeScoreJson(source: string, spans?: Map<string, [number, num
       keys.add(key);
       advance();
       expect(":");
-      readValue(property, depth + 1, depth === 0 && key === "bpm");
+      const tempoObject = depth === 2 && /^Animation\["tempos"\]\[\d+\]$/.test(path);
+      readValue(property, depth + 1, key === "bpm" && (depth === 0 || tempoObject));
     } while (take(","));
     expect("}");
   }

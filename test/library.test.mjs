@@ -40,7 +40,7 @@ test("Parser enforces the v1 text, shape, and timing rules", () => {
     [example.replace('[[0, 2, 3, 0]', '[[-0, 2, 3, 0]'), /bars.*integer/],
     [example.replace('"title":', '"extra": true, "title":'), /unknown key "extra"/],
     [example.replace('"name": "G"', '"name": "F"'), /tuning\[0\]\.name/],
-    [example.replace('"schemaVersion": 1', '"schemaVersion": 3'), /schemaVersion/],
+    [example.replace('"schemaVersion": 1', '"schemaVersion": 4'), /schemaVersion/],
     [example.replace('"schemaVersion": 1,', ""), /schemaVersion/],
     [example.replace('"ticksPerBeat": 3', '"ticksPerBeat": 2000000000000000'), /total tick count/],
     [example.replace('[2, 1, 3, 2]', '[1, 1, 3, 2]'), /Measure 1, note 2.*overlaps/],

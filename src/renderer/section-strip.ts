@@ -1,5 +1,6 @@
 import type { SectionEdit } from "./library-view.js";
 import type { Passage } from "./score.js";
+import { snapTick } from "./timeline.js";
 
 // Matches the library's limit (maxSectionLabelLength in library.cts), so the field stops where a save would fail.
 const maxSectionLabelLength = 80;
@@ -47,9 +48,7 @@ export interface SectionStrip {
  */
 export function mountSectionStrip(options: SectionStripOptions): SectionStrip {
   const { passage, container, readout, readoutGroup, signal } = options;
-  const ticksPerBar = passage.beatsPerBar * passage.ticksPerBeat;
-  const totalTicks = passage.bars.length * ticksPerBar;
-  const tickDuration = 60 / passage.bpm / passage.ticksPerBeat;
+  const { timing } = passage;
   const editable = Boolean(options.save);
   const undoStack: SectionEdit[][] = [];
   const redoStack: SectionEdit[][] = [];
@@ -63,22 +62,26 @@ export function mountSectionStrip(options: SectionStripOptions): SectionStrip {
 
   const edits = (): SectionEdit[] => passage.sections.map(({ label, startTick }) => ({ label, startTick }));
   const endOf = (index: number, sections: readonly SectionEdit[] = passage.sections): number =>
-    sections[index + 1]?.startTick ?? totalTicks;
+    sections[index + 1]?.startTick ?? timing.totalTicks;
   const describe = (tick: number): string => {
-    const beat = 1 + (tick % ticksPerBar) / passage.ticksPerBeat;
-    return `Bar ${Math.floor(tick / ticksPerBar) + 1}${beat === 1 ? "" : `, beat ${beat}`}`;
+    const index = timing.barIndexAtTick(tick);
+    const beat = 1 + (tick - timing.bars[index].startTick) / passage.ticksPerBeat;
+    return `Bar ${index + 1}${beat === 1 ? "" : `, beat ${beat}`}`;
   };
 
   function setSections(sections: readonly SectionEdit[]): void {
-    passage.sections = sections.map(({ label, startTick }) => ({ label, startTick, startSeconds: startTick * tickDuration }));
+    passage.sections = sections.map(({ label, startTick }) => ({ label, startTick, startSeconds: timing.secondsAtTick(startTick) }));
     draw();
   }
 
   function layout(sections: readonly SectionEdit[] = passage.sections): void {
     sections.forEach(({ startTick }, index) => {
-      buttons[index].style.left = `${100 * (startTick / totalTicks)}%`;
-      buttons[index].style.right = `${100 * ((totalTicks - endOf(index, sections)) / totalTicks)}%`;
-      if (index > 0) boundaries[index - 1].style.left = `${100 * (startTick / totalTicks)}%`;
+      const left = `${100 * timing.secondsAtTick(startTick) / passage.duration}%`;
+      const end = timing.secondsAtTick(endOf(index, sections));
+      buttons[index].style.left = left;
+      buttons[index].style.right = `${100 * (1 - end / passage.duration)}%`;
+      const boundary = boundaries[index - 1];
+      if (boundary) boundary.style.left = left;
     });
     buttons.forEach((_, index) => fitLabel(index));
   }
@@ -229,8 +232,8 @@ export function mountSectionStrip(options: SectionStripOptions): SectionStrip {
   /** Where Split at playhead would cut this section: the barline nearest the playhead, strictly inside the section. */
   function splitTick(index: number): number | undefined {
     const { startTick } = passage.sections[index];
-    const tick = Math.round(lastPosition / tickDuration / ticksPerBar) * ticksPerBar;
-    return tick > startTick && tick < endOf(index) ? tick : undefined;
+    const tick = snapTick(passage, lastPosition);
+    return tick !== undefined && tick > startTick && tick < endOf(index) ? tick : undefined;
   }
 
   async function split(index: number): Promise<void> {
@@ -344,13 +347,11 @@ export function mountSectionStrip(options: SectionStripOptions): SectionStrip {
       let tick = original[index].startTick;
       const move = (moveEvent: PointerEvent): void => {
         const box = container.getBoundingClientRect();
-        const raw = (moveEvent.clientX - box.left) / box.width * totalTicks;
-        const unit = moveEvent.shiftKey ? passage.ticksPerBeat : ticksPerBar;
+        const raw = (moveEvent.clientX - box.left) / box.width * passage.duration;
         // Stay inside the neighbouring sections, on the nearest allowed bar or beat.
-        const lowest = Math.ceil((original[index - 1].startTick + 1) / unit) * unit;
-        const highest = Math.floor((endOf(index, original) - 1) / unit) * unit;
-        if (lowest > highest) return;
-        tick = Math.min(highest, Math.max(lowest, Math.round(raw / unit) * unit));
+        const snapped = snapTick(passage, raw, moveEvent.shiftKey, original[index - 1].startTick + 1, endOf(index, original) - 1);
+        if (snapped === undefined) return;
+        tick = snapped;
         const preview = original.map((section, i) => i === index ? { ...section, startTick: tick } : section);
         layout(preview);
         handle.dataset.position = describe(tick);

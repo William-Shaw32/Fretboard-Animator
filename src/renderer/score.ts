@@ -1,4 +1,5 @@
 import { decodeScoreJson } from "./score-json.js";
+import { createScoreTiming, readBeatUnit, type ScoreMeter, type ScoreTempo, type ScoreTiming } from "./score-timing.js";
 
 interface TunedString {
   name: string;
@@ -40,6 +41,8 @@ interface SectionMarker {
 }
 
 export interface Passage extends Score {
+  schemaVersion: 1 | 2 | 3;
+  timing: ScoreTiming;
   barDuration: number;
   duration: number;
   notes: TimedNote[];
@@ -47,13 +50,17 @@ export interface Passage extends Score {
 }
 
 const pitchNames = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
-const passageKeys = new Set([
+const sharedPassageKeys = [
   "schemaVersion", "title", "artist", "performer", "instrument", "section", "recordingRange",
-  "fretCount", "tuning", "bpm", "beatsPerBar", "ticksPerBeat", "bars",
-]);
+  "fretCount", "tuning", "ticksPerBeat", "bars",
+];
+const passageKeys = new Set([...sharedPassageKeys, "bpm", "beatsPerBar"]);
 const passageV2Keys = new Set([...passageKeys, "sections"]);
+const passageV3Keys = new Set([...sharedPassageKeys, "timeSignatures", "tempos", "sections"]);
 const tuningKeys = new Set(["name", "midi"]);
 const sectionKeys = new Set(["label", "startTick"]);
+const meterKeys = new Set(["bar", "numerator", "denominator", "beatUnit"]);
+const tempoKeys = new Set(["startTick", "bpm", "beatUnit"]);
 
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -77,7 +84,7 @@ function checkKeys(input: Record<string, unknown>, allowed: ReadonlySet<string>,
   }
 }
 
-function readSections(input: Record<string, unknown>, totalTicks: number, tickDuration: number): SectionMarker[] {
+function readSections(input: Record<string, unknown>, timing: ScoreTiming): SectionMarker[] {
   if (!Object.hasOwn(input, "sections")) return [];
   if (!Array.isArray(input.sections)) throw new Error("sections must be an array of section markers.");
 
@@ -88,14 +95,63 @@ function readSections(input: Record<string, unknown>, totalTicks: number, tickDu
     checkKeys(item, sectionKeys, field);
     const label = displayString(item, "label", `${field}.label`);
     const { startTick } = item;
-    if (!Object.hasOwn(item, "startTick") || !integer(startTick, 0, totalTicks - 1)) {
-      throw new Error(`${field}.startTick must be an integer from 0 through ${totalTicks - 1}.`);
+    if (!Object.hasOwn(item, "startTick") || !integer(startTick, 0, timing.totalTicks - 1)) {
+      throw new Error(`${field}.startTick must be an integer from 0 through ${timing.totalTicks - 1}.`);
     }
     if (startTick <= previousTick) {
       throw new Error(`${field}.startTick must be greater than the previous section's start tick.`);
     }
     previousTick = startTick;
-    return { label, startTick, startSeconds: startTick * tickDuration };
+    return { label, startTick, startSeconds: timing.secondsAtTick(startTick) };
+  });
+}
+
+function readMeters(value: unknown, barCount: number): ScoreMeter[] {
+  if (!Array.isArray(value) || value.length === 0) throw new Error("timeSignatures must contain at least the starting meter.");
+  let previousBar = 0;
+  return value.map((item: unknown, index) => {
+    const field = `timeSignatures[${index}]`;
+    if (!object(item)) throw new Error(`${field} must be a time signature object.`);
+    checkKeys(item, meterKeys, field);
+    const { bar, numerator, denominator, beatUnit } = item;
+    if (!integer(bar, 1, barCount)) throw new Error(`${field}.bar must select a measure from 1 through ${barCount}.`);
+    if (index === 0 && bar !== 1) throw new Error("The first time signature must start at bar 1.");
+    if (bar <= previousBar) throw new Error(`${field}.bar must be greater than the previous time signature's bar.`);
+    if (!integer(numerator, 1) || !integer(denominator, 1)) {
+      throw new Error(`${field} needs a positive safe-integer numerator and denominator.`);
+    }
+    const [beatNumerator, beatDenominator] = readBeatUnit(beatUnit, `${field}.beatUnit`);
+    const barLength = BigInt(numerator) * BigInt(beatDenominator);
+    const beatLength = BigInt(denominator) * BigInt(beatNumerator);
+    if (barLength % beatLength !== 0n) throw new Error(`${field}.beatUnit must divide the measure into whole beats.`);
+    const beatsPerBar = Number(barLength / beatLength);
+    if (!Number.isSafeInteger(beatsPerBar)) throw new Error(`${field} exceeds the safe beat count per measure.`);
+    previousBar = bar;
+    return { bar, numerator, denominator, beatUnit: beatUnit as string, beatsPerBar };
+  });
+}
+
+function readBpm(value: unknown, field: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    throw new Error(`${field} must be a finite positive number.`);
+  }
+  return value;
+}
+
+function readTempos(value: unknown): ScoreTempo[] {
+  if (!Array.isArray(value) || value.length === 0) throw new Error("tempos must contain at least the starting tempo.");
+  let previousTick = -1;
+  return value.map((item: unknown, index) => {
+    const field = `tempos[${index}]`;
+    if (!object(item)) throw new Error(`${field} must be a tempo object.`);
+    checkKeys(item, tempoKeys, field);
+    const { startTick, beatUnit } = item;
+    if (!integer(startTick, 0)) throw new Error(`${field}.startTick must be a nonnegative safe integer.`);
+    if (index === 0 && startTick !== 0) throw new Error("The first tempo must start at tick 0.");
+    if (startTick <= previousTick) throw new Error(`${field}.startTick must be greater than the previous tempo's start tick.`);
+    readBeatUnit(beatUnit, `${field}.beatUnit`);
+    previousTick = startTick;
+    return { startTick, bpm: readBpm(item.bpm, `${field}.bpm`), beatUnit: beatUnit as string };
   });
 }
 
@@ -104,19 +160,24 @@ export function readPassageJson(source: string): Passage {
 }
 
 export function readPassage(input: unknown): Passage {
-  if (!object(input) || !Object.hasOwn(input, "schemaVersion") || (input.schemaVersion !== 1 && input.schemaVersion !== 2)) {
-    throw new Error("Unsupported animation format. schemaVersion must be 1 or 2.");
+  if (!object(input) || !Object.hasOwn(input, "schemaVersion")) {
+    throw new Error("Unsupported animation format. schemaVersion must be 1, 2, or 3.");
   }
-  checkKeys(input, input.schemaVersion === 2 ? passageV2Keys : passageKeys, "Animation");
+  const { schemaVersion } = input;
+  if (schemaVersion !== 1 && schemaVersion !== 2 && schemaVersion !== 3) {
+    throw new Error("Unsupported animation format. schemaVersion must be 1, 2, or 3.");
+  }
+  checkKeys(input, [passageKeys, passageV2Keys, passageV3Keys][schemaVersion - 1], "Animation");
   const title = displayString(input, "title");
   const artist = displayString(input, "artist");
   const performer = Object.hasOwn(input, "performer") ? displayString(input, "performer") : undefined;
   const instrument = displayString(input, "instrument");
   const section = displayString(input, "section");
   const recordingRange = Object.hasOwn(input, "recordingRange") ? displayString(input, "recordingRange") : undefined;
-  const { fretCount, tuning: rawTuning, bpm, beatsPerBar, ticksPerBeat, bars } = input;
+  const { fretCount, tuning: rawTuning, ticksPerBeat, bars } = input;
 
   if (!integer(fretCount, 1, 36)) throw new Error("fretCount must be an integer from 1 through 36.");
+  const maxFret = fretCount;
   if (!Array.isArray(rawTuning) || rawTuning.length === 0) {
     throw new Error("tuning must contain at least one string object.");
   }
@@ -134,30 +195,23 @@ export function readPassage(input: unknown): Passage {
     return { name, midi };
   });
 
-  if (typeof bpm !== "number" || !Number.isFinite(bpm) || bpm <= 0) {
-    throw new Error("bpm must be a finite positive number.");
-  }
-  if (!integer(beatsPerBar, 1)) throw new Error("beatsPerBar must be a positive safe integer.");
   if (!integer(ticksPerBeat, 1)) throw new Error("ticksPerBeat must be a positive safe integer.");
   if (!Array.isArray(bars) || bars.length === 0) throw new Error("bars must contain at least one measure.");
 
-  const ticksPerBar = beatsPerBar * ticksPerBeat;
-  if (!Number.isSafeInteger(ticksPerBar)) throw new Error("The tick count per measure exceeds the safe integer range.");
-  const totalTicks = bars.length * ticksPerBar;
-  if (!Number.isSafeInteger(totalTicks)) {
-    throw new Error("The total tick count exceeds the safe integer range.");
+  let timing: ScoreTiming;
+  if (schemaVersion === 3) {
+    timing = createScoreTiming(bars.length, ticksPerBeat, readMeters(input.timeSignatures, bars.length), readTempos(input.tempos));
+  } else {
+    const { beatsPerBar } = input;
+    if (!integer(beatsPerBar, 1)) throw new Error("beatsPerBar must be a positive safe integer.");
+    timing = createScoreTiming(bars.length, ticksPerBeat, [{ bar: 1, beatsPerBar }], [{ startTick: 0, bpm: readBpm(input.bpm, "bpm") }]);
   }
-
-  const tickDuration = 60 / bpm / ticksPerBeat;
-  const barDuration = ticksPerBar * tickDuration;
-  const duration = bars.length * barDuration;
-  if (!Number.isFinite(duration) || duration <= 0) {
-    throw new Error("The calculated animation duration must be finite and positive.");
-  }
-  const maxFret = fretCount;
+  const { duration } = timing;
 
   function readBar(rawBar: unknown, index: number): ScoreNote[] {
     if (!Array.isArray(rawBar)) throw new Error(`Measure ${index + 1} must be an array of note tuples.`);
+    const { startTick, endTick } = timing.bars[index];
+    const ticksPerBar = endTick - startTick;
     let previousEnd = 0;
     return rawBar.map((item: unknown, noteIndex): ScoreNote => {
       const label = `Measure ${index + 1}, note ${noteIndex + 1}`;
@@ -174,13 +228,13 @@ export function readPassage(input: unknown): Passage {
   }
 
   const measures = bars.map(readBar);
-  const sections = readSections(input, totalTicks, tickDuration);
+  const sections = readSections(input, timing);
   const notes = measures.flatMap((bar, index) => bar.map(([onset, length, string, fret]) => {
     const midi = tuning[string].midi + fret;
-    const startTick = index * ticksPerBar + onset;
+    const startTick = timing.bars[index].startTick + onset;
     return {
-      start: startTick * tickDuration,
-      end: Math.min(duration, (startTick + length) * tickDuration),
+      start: timing.secondsAtTick(startTick),
+      end: timing.secondsAtTick(startTick + length),
       string,
       fret,
       pitch: pitchNames[midi % pitchNames.length],
@@ -190,8 +244,10 @@ export function readPassage(input: unknown): Passage {
     };
   }));
 
-  return { title, artist, performer, instrument, section, recordingRange, fretCount, tuning, bpm,
-    beatsPerBar, ticksPerBeat, bars: measures, barDuration, duration, notes, sections };
+  const { beatsPerBar, endSeconds: barDuration } = timing.bars[0];
+  const { bpm } = timing.tempos[0];
+  return { schemaVersion, title, artist, performer, instrument, section, recordingRange, fretCount, tuning, bpm,
+    beatsPerBar, ticksPerBeat, bars: measures, barDuration, duration, timing, notes, sections };
 }
 
 export function noteAt(passage: Passage, position: number): TimedNote | undefined {

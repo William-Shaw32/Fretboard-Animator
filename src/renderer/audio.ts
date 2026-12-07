@@ -28,14 +28,13 @@ function createPassageBuffer(context: BaseAudioContext, passage: Passage): Audio
   return context.createBuffer(1, sampleCount, rate);
 }
 
-/** One click per tempo beat, timed exactly like a note that starts on that beat. */
+/** One click per notated pulse, timed exactly like a note that starts on that pulse. */
 export function metronomeClicks(passage: Passage): MetronomeClick[] {
-  const tickDuration = 60 / passage.bpm / passage.ticksPerBeat;
-  const beats = passage.bars.length * passage.beatsPerBar;
-  return Array.from({ length: beats }, (_, beat) => ({
-    time: beat * passage.ticksPerBeat * tickDuration,
-    downbeat: beat % passage.beatsPerBar === 0,
-  }));
+  const { timing, ticksPerBeat } = passage;
+  return timing.bars.flatMap(bar => Array.from({ length: bar.beatsPerBar }, (_, beat) => ({
+    time: timing.secondsAtTick(bar.startTick + beat * ticksPerBeat),
+    downbeat: beat === 0,
+  })));
 }
 
 /** Mixes short sine ticks into the samples. The first beat of each bar is higher and louder. */

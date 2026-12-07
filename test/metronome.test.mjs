@@ -3,9 +3,11 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { metronomeClicks, writeClicks } from "../dist/renderer/audio.js";
 import { readPassageJson } from "../dist/renderer/score.js";
+import { describePosition, snapTick } from "../dist/renderer/timeline.js";
 
 const spec = readFileSync(new URL("../docs/json-specification/json-specification-v1.md", import.meta.url), "utf8");
-const example = readPassageJson(spec.match(/```json\r?\n([\s\S]*?)\r?\n```/)[1]);
+const exampleJson = spec.match(/```json\r?\n([\s\S]*?)\r?\n```/)[1];
+const example = readPassageJson(exampleJson);
 const bundled = readPassageJson(readFileSync(new URL("./fixtures/t-bone-shuffle-v1.json", import.meta.url), "utf8"));
 const rate = 48_000;
 
@@ -16,9 +18,39 @@ test("metronome clicks once per tempo beat and accents each bar's first beat", (
   assert.deepEqual(clicks.map(({ downbeat }) => downbeat), [true, false, false, false, true, false, false, false]);
 
   // A 6/8 passage counted in two dotted-quarter beats clicks twice per bar, on the beat unit given by bpm.
-  const compound = { ...example, bpm: 80, beatsPerBar: 2, ticksPerBeat: 3, bars: [[], []] };
+  const compound = readPassageJson(JSON.stringify({ ...JSON.parse(exampleJson), bpm: 80, beatsPerBar: 2, bars: [[], []] }));
   assert.deepEqual(metronomeClicks(compound).map(({ time, downbeat }) => [time, downbeat]),
     [[0, true], [0.75, false], [1.5, true], [2.25, false]]);
+});
+
+test("metronome and ruler share beat and bar times through a mid-beat tempo change and a new meter", () => {
+  const specV3 = readFileSync(new URL("../docs/json-specification/json-specification-v3.md", import.meta.url), "utf8");
+  const score = JSON.parse(specV3.match(/```json\r?\n([\s\S]*?)\r?\n```/)[1]);
+  score.tempos[1].startTick = 5;
+  const passage = readPassageJson(JSON.stringify(score));
+  const clicks = metronomeClicks(passage);
+  const expectedClicks = [0, 0.5, 7 / 6, 13 / 6, 19 / 6, 14 / 3];
+  assert.equal(clicks.length, expectedClicks.length);
+  assert.deepEqual(clicks.map(({ downbeat }) => downbeat), [true, false, false, false, true, false]);
+  const expectedPositions = [[1, 1], [1, 2], [1, 3], [1, 4], [2, 1], [2, 2]];
+  for (const [index, { time }] of clicks.entries()) {
+    assert.ok(Math.abs(time - expectedClicks[index]) < 1e-12, `click ${index + 1} at ${time}s`);
+    const [bar, beat] = expectedPositions[index];
+    assert.deepEqual(describePosition(passage, time), { bar, beat });
+  }
+  assert.equal(clicks[4].time, passage.sections[1].startSeconds);
+  assert.equal(Math.round(clicks[4].time * rate), Math.round(passage.notes[1].start * rate));
+  assert.equal(Math.round(clicks[5].time * rate), Math.round(passage.notes[2].start * rate));
+  assert.deepEqual(describePosition(passage, passage.duration), { bar: 2, beat: 2 });
+
+  // Between beats with different rates, snap by distance in elapsed time.
+  assert.equal(snapTick(passage, 0.8, true), 3);
+  assert.equal(snapTick(passage, 0.9, true), 6);
+  assert.equal(snapTick(passage, 1.5), 0);
+  assert.equal(snapTick(passage, 1.7), 12);
+  // While moving a section boundary, snapping stays inside its neighbors.
+  assert.equal(snapTick(passage, 0.5, true, 4, 11), 6);
+  assert.equal(snapTick(passage, 0.5, true, 4, 5), undefined);
 });
 
 test("each click starts on the same sample as a note attacked on that beat", () => {

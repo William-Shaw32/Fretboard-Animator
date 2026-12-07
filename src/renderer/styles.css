@@ -279,6 +279,7 @@ h1, h2, p, dl, dd { margin: 0; }
 }
 
 .ruler[aria-disabled="true"] { cursor: default; }
+.ruler.has-meter { height: 34px; }
 
 .ruler:focus-visible {
   outline: 2px solid #efefef;
@@ -298,6 +299,8 @@ h1, h2, p, dl, dd { margin: 0; }
   background: #777;
 }
 
+.ruler-tick.meter-change { background: #b7b7b7; }
+
 .ruler-label {
   position: absolute;
   top: 1px;
@@ -312,6 +315,11 @@ h1, h2, p, dl, dd { margin: 0; }
 .ruler-label.end {
   padding: 0 3px 0 0;
   transform: translateX(-100%);
+}
+
+.ruler-meter {
+  top: 13px;
+  color: #d7d7d7;
 }
 
 /* The playhead: a thin line down through the ruler and the sections, with a small head on the ruler. */

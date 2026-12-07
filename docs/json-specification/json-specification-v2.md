@@ -2,7 +2,7 @@
 
 Version 2
 
-Version 2 adds optional section markers to a playable passage. Use the [v1 specification](json-specification-v1.md) for the shared field grammar, tuning, note tuples, and timing rules. The player and local library accept both versions.
+Version 2 adds optional section markers to a playable passage. Use the [v1 specification](json-specification-v1.md) for the shared field grammar, tuning, note tuples, and timing rules. See [version 3](json-specification-v3.md) for written time signatures and tempo changes.
 
 ## Passage object
 
