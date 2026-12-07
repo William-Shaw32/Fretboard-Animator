@@ -10,8 +10,6 @@ const maxSectionLabelLength = 80;
 export interface SectionStripOptions {
   passage: Passage;
   container: HTMLElement;
-  readout: HTMLElement;
-  readoutGroup: HTMLElement;
   signal: AbortSignal;
   seek(seconds: number, label: string): void;
   announce(message: string, visible?: boolean): void;
@@ -43,7 +41,7 @@ export function shortenLabel(name: string, fits: (text: string) => boolean): str
 }
 
 export interface SectionStrip {
-  /** Highlights the section under the playhead and names it in the readout. */
+  /** Highlights the section under the playhead. */
   update(position: number): void;
   /** Puts back sections from the undo history. */
   restore(sections: SectionEdit[], step: "undo" | "redo"): Promise<void>;
@@ -56,7 +54,7 @@ export interface SectionStrip {
  * Shift). Every edit saves at once, and goes in the shared undo history.
  */
 export function mountSectionStrip(options: SectionStripOptions): SectionStrip {
-  const { passage, container, readout, readoutGroup, signal } = options;
+  const { passage, container, signal } = options;
   const { timing } = passage;
   const editable = Boolean(options.save);
   const { history } = options;
@@ -148,7 +146,6 @@ export function mountSectionStrip(options: SectionStripOptions): SectionStrip {
     boundaries = editable ? passage.sections.slice(1).map((_, i) => createBoundary(i + 1)) : [];
     container.replaceChildren(...buttons, ...boundaries);
     container.hidden = passage.sections.length === 0;
-    readoutGroup.hidden = passage.sections.length === 0;
     layout();
     shown = -2;
     update(lastPosition);
@@ -163,7 +160,6 @@ export function mountSectionStrip(options: SectionStripOptions): SectionStrip {
     if (shown === section) return;
     buttons[shown]?.removeAttribute("aria-current");
     buttons[section]?.setAttribute("aria-current", "true");
-    readout.textContent = passage.sections[section]?.label ?? "—";
     // Their font weight changed, so their names may fit differently.
     fitLabel(shown);
     fitLabel(section);

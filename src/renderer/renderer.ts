@@ -185,8 +185,6 @@ function mount(passage: Passage, id: string, resume?: Resume): () => void {
   const playLabel = required("play-label");
   const elapsed = required("elapsed");
   const barReadout = required("bar-readout");
-  const sectionReadout = required("section-readout");
-  const sectionReadoutGroup = required("section-readout-group");
   const pieceDetail = required("piece-detail");
   const meterReadout = required("meter-readout");
   const keyReadout = required("key-readout");
@@ -572,8 +570,6 @@ function mount(passage: Passage, id: string, resume?: Resume): () => void {
   strip = mountSectionStrip({
     passage,
     container: sectionMarkers,
-    readout: sectionReadout,
-    readoutGroup: sectionReadoutGroup,
     signal,
     seek: (seconds, label) => {
       seek(seconds);

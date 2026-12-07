@@ -772,16 +772,6 @@ h1, h2, p, dl, dd { margin: 0; }
   font-weight: 500;
 }
 
-.section-readout { min-width: calc(32px + clamp(10px, 1.1vw, 18px)); }
-.section-readout[hidden] { display: none; }
-
-#section-readout {
-  max-width: 150px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .library {
   min-width: 0;
   border: 1px solid var(--panel-edge);
@@ -1021,8 +1011,6 @@ h1, h2, p, dl, dd { margin: 0; }
 @media (max-width: 760px) {
   .metronome-label { display: none; }
   .metronome-button { gap: 6px; padding: 0 9px; }
-  /* A long section name is cut short here rather than pushing the readouts onto a second line. */
-  #section-readout { max-width: 84px; }
 }
 
 @media (max-width: 540px) {
