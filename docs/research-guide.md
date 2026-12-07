@@ -8,7 +8,7 @@ This is how Codex and Claude research a passage before turning it into an animat
 
 **Use this guide throughout the research, not just at the start.** Read all of it before you begin. Then, before each step of the [quick procedure](#quick-procedure), reread that step's section, and do what it says rather than what you remember it saying. Before saving, go through the [rules](#rules-for-every-animation) again one by one and confirm each is met. Most past failures came from skipping a step the guide already described.
 
-Read this guide with the [JSON Specification](json-specification-v1.md), for what the player can represent, and the [Local Animation Database Guide](local-animation-database-guide.md), for saving. [Version 2](json-specification-v2.md) defines optional section markers. When reusing a previously approved animation, recover the actual saved events first. In a full-song animation, an approved excerpt can supply evidence for the exact measures and pass it covers.
+Read this guide with the [JSON Specification](json-specification/json-specification-v1.md), for what the player can represent, and the [Local Animation Database Guide](local-animation-database-guide.md), for saving. [Version 2](json-specification/json-specification-v2.md) defines optional section markers. When reusing a previously approved animation, recover the actual saved events first. In a full-song animation, an approved excerpt can supply evidence for the exact measures and pass it covers.
 
 ## Rules for every animation
 
@@ -58,7 +58,7 @@ Use timestamp arithmetic only to check the bars and beat unit you selected. Neve
 
 ### Research song section markers
 
-Build the section map while researching the notes. Use the same recording and source-to-animation measure map for both. The library entry's `section` field describes the whole animation. The [v2 `sections` array](json-specification-v2.md) contains the labeled places a player can jump to.
+Build the section map while researching the notes. Use the same recording and source-to-animation measure map for both. The library entry's `section` field describes the whole animation. The [v2 `sections` array](json-specification/json-specification-v2.md) contains the labeled places a player can jump to.
 
 1. **Sketch the song form in playback order.** Start with a score or play-along that covers the requested recording. Read rehearsal marks and section names, then expand any repeats, alternate endings, and counted rests. Mark likely changes in the same evidence table you use for note events. Track each actual pass separately. Use a chord chart or a timestamped lesson to find likely landmarks when needed, then check that the chart or lesson follows the same recording and pass.
 2. **Match the bar on both sides of each change.** Compare a recognizable event just before the boundary and one after it, such as a turnaround followed by a new riff. Keep the printed source measure, the repeat pass, the animation measure, and any recording or video timestamp distinct. Recheck the mapping after a compressed repeat, omitted intro, or multi-measure rest. Align sources that count in half time or double time on a common beat grid before comparing their bar numbers. A match early in the song can drift later if an arrangement adds or omits bars.
@@ -252,7 +252,7 @@ The two Ramble On editions agreed on all 16 onsets and differed in two places. F
 
 ## 7. Convert the evidence to score JSON
 
-After resolving the musical decisions, put the score metadata in a separate UTF-8 JSON object. Use `title`, `artist`, `instrument`, `section`, `fretCount`, and `tuning` as defined in the [specification](json-specification-v1.md), with `performer` and `recordingRange` when known. The metadata `section` labels the library entry. The evidence file's `@section` rows identify positions within playback.
+After resolving the musical decisions, put the score metadata in a separate UTF-8 JSON object. Use `title`, `artist`, `instrument`, `section`, `fretCount`, and `tuning` as defined in the [specification](json-specification/json-specification-v1.md), with `performer` and `recordingRange` when known. The metadata `section` labels the library entry. The evidence file's `@section` rows identify positions within playback.
 
 Build first with `npm.cmd run build` if `dist/` is missing or out of date. Run the converter with a fresh output path under `.verify/`.
 
@@ -260,7 +260,7 @@ Build first with `npm.cmd run build` if `dist/` is missing or out of date. Run t
 npm.cmd run --silent research:convert -- .verify\research-song\evidence.txt .verify\research-song\metadata.json .verify\research-song\candidate.json
 ```
 
-The converter derives the tempo, beats per bar, smallest exact tick grid, notes, and section positions from the evidence. It writes [v2](json-specification-v2.md) when the evidence contains `@section` rows and v1 otherwise. It validates the score and checks its match with the evidence before writing. It reports incomplete bars, an out-of-range grid, and other encoding problems without writing a candidate. Resolve the musical reading or document a supported approximation before trying again. Continue with the source audit and timeline review in [section 9](#9-verify-source-to-json-and-json-to-playback).
+The converter derives the tempo, beats per bar, smallest exact tick grid, notes, and section positions from the evidence. It writes [v2](json-specification/json-specification-v2.md) when the evidence contains `@section` rows and v1 otherwise. It validates the score and checks its match with the evidence before writing. It reports incomplete bars, an out-of-range grid, and other encoding problems without writing a candidate. Resolve the musical reading or document a supported approximation before trying again. Continue with the source audit and timeline review in [section 9](#9-verify-source-to-json-and-json-to-playback).
 
 **Choose the tempo beat first.** A dotted-quarter pulse in 6/8 has two beats per full measure. At dotted-quarter = 80, use `beatsPerBar: 2` and `bpm: 80`. There are three eighths per counted beat, so three ticks per beat can represent eighth-note divisions. One bar lasts 1.5 seconds. Check beat-unit conversions and half- or double-tempo readings against both barlines and subdivisions.
 
@@ -274,7 +274,7 @@ The converter derives the tempo, beats per bar, smallest exact tick grid, notes,
 
 **Name the tuning exactly.** Each string's `name` must be the app's spelling of its MIDI note: C, C♯, D, E♭, E, F, F♯, G, A♭, A, B♭, or B, written with the ♯ and ♭ characters. A bass tuned down a half step is F♯ 42, C♯ 37, A♭ 32, E♭ 27 from the highest string, as in Pride and Joy. The Parser rejects other spellings, such as `F#` or `G♭`. The app uses these spellings in every key.
 
-**Handle format limits explicitly.** v1 supports one simultaneous note, one tempo, and one meter. Chords, bends, slides, grace notes, ghost or dead notes, dynamics, and tempo or meter changes may need an alternate representation, separate excerpts, or an update to the format. For example, splitting a cross-bar tie adds an audible re-attack, and substituting a gap for a dead note removes a rhythmic attack. Choose the closest representation, and report what changed. Use the [JSON Specification Update Guide](json-specification-update-guide.md) if the task calls for adding expressiveness.
+**Handle format limits explicitly.** v1 supports one simultaneous note, one tempo, and one meter. Chords, bends, slides, grace notes, ghost or dead notes, dynamics, and tempo or meter changes may need an alternate representation, separate excerpts, or an update to the format. For example, splitting a cross-bar tie adds an audible re-attack, and substituting a gap for a dead note removes a rhythmic attack. Choose the closest representation, and report what changed. Use the [JSON Specification Update Guide](json-specification/json-specification-update-guide.md) if the task calls for adding expressiveness.
 
 Unless the user asks otherwise, give every notated note that has a rhythmic value its own tuple, leave out grace notes, and play slides, hammer-ons, and pull-offs as separate attacks. List each of these in the report. That is a disclosed rendering approximation. A missing rhythm or an unknown note is a missing musical fact, and you must never fill one in.
 
@@ -314,7 +314,7 @@ Ticks `[0,2)`, `[4,6)`, and `[8,10)` are silent. The first, unsourced attempt pl
 npm.cmd run --silent research:check -- .verify\research-song\candidate.json .verify\research-song\evidence.txt
 ```
 
-A Parser error means the JSON breaks the [specification](json-specification-v1.md). Mismatch messages identify the header, evidence line, or bar involved. Reread the source to decide which side is wrong. Keep the evidence independent of the candidate JSON.
+A Parser error means the JSON breaks the [specification](json-specification/json-specification-v1.md). Mismatch messages identify the header, evidence line, or bar involved. Reread the source to decide which side is wrong. Keep the evidence independent of the candidate JSON.
 
 **Audit against the original evidence.** A pass shows that the candidate agrees with the evidence file. Reread the source measure by measure to check the evidence itself. Compare the played order and bar boundaries, then the sounding MIDI, string, fret, onset, length, and following silence. Recheck the most likely failures in detail, including repeated pitches, pickups, alternate endings, ties, syncopations, rests, and fast fills.
 

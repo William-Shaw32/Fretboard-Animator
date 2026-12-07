@@ -49,7 +49,7 @@ For every submitted form or request to create or fully redo a Fretboard Animator
 
 For a request to review a saved animation or correct a specific part of it, read and follow the [`review-animation` skill](.agents/skills/review-animation/SKILL.md). This applies to `$review-animation` and ordinary requests such as “check the bass around 0:42” when the conversation refers to a saved entry. A review alone reports findings. Replace the saved entry when the user asks for a correction.
 
-In this project, a request to open the form, interface, or animation request form means the [saved animation request form](docs/animation-request-form.html) unless the user names a different form. Match the intent in ordinary language. For example, “bring up the form,” “show me the form,” “open the animation form,” “pull up the interface,” and “let me fill out an animation request” all work.
+In this project, a request to open the form, interface, or animation request form means the [saved animation request form](.agents/skills/show-animation-form/assets/animation-request-form.html) unless the user names a different form. Match the intent in ordinary language. For example, “bring up the form,” “show me the form,” “open the animation form,” “pull up the interface,” and “let me fill out an animation request” all work.
 
 Read the saved file from the repository before selecting any visual from the current chat. Render that exact file inline using the Visualize skill, copying it unchanged to the current chat's visualization directory if needed. Use the saved file even if the chat most recently showed a different visual. Show all seven fields together. If the inline form is unavailable, explain the limitation before offering another format.
 
@@ -67,9 +67,9 @@ Song Name, Artist / Band, and Instrument are required. Accept timestamps in minu
 
 ## Passage JSON
 
-Use the [Fretboard Animator JSON Specification](docs/json-specification-v1.md) when generating, reviewing, or interpreting score data. It defines the shared field grammar, timing, tuning, and examples. Use [version 2](docs/json-specification-v2.md) for a score with section markers.
+Use the [Fretboard Animator JSON Specification](docs/json-specification/json-specification-v1.md) when generating, reviewing, or interpreting score data. It defines the shared field grammar, timing, tuning, and examples. Use [version 2](docs/json-specification/json-specification-v2.md) for a score with section markers.
 
-Always read the [JSON Specification Update Guide](docs/json-specification-update-guide.md) before editing any Fretboard Animator JSON specification or adding a feature that changes what scores can express or how the app interprets them. Follow the guide, including its compatibility, cross-rule, and example-based verification checks.
+Always read the [JSON Specification Update Guide](docs/json-specification/json-specification-update-guide.md) before editing any Fretboard Animator JSON specification or adding a feature that changes what scores can express or how the app interprets them. Follow the guide, including its compatibility, cross-rule, and example-based verification checks.
 
 Keep one shared validation pipeline for the player, importer, library, and future MCP save tool. Keep older format versions loadable when adding new musical features.
 

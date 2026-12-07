@@ -12,7 +12,7 @@ Use Node.js 24 and `npm.cmd` on Windows. Run `npm.cmd run build` if `dist/` is m
 
 Research the passage by following the [Research Guide](research-guide.md) before encoding it, and keep referring back to it at each step. Don't save an animation whose pitches, rhythm, or tempo aren't backed by a source.
 
-1. If the user asks to reuse an animation already made in chat, recover the actual event data from the saved visualization or its source files. When several drafts exist, compare with the version the user saw. Preserve note order, onset, duration, string, fret, and tuning. Report any playback detail the [JSON Specification](json-specification-v1.md) cannot represent, such as per-note attack volume.
+1. If the user asks to reuse an animation already made in chat, recover the actual event data from the saved visualization or its source files. When several drafts exist, compare with the version the user saw. Preserve note order, onset, duration, string, fret, and tuning. Report any playback detail the [JSON Specification](json-specification/json-specification-v1.md) cannot represent, such as per-note attack volume.
 2. Produce one valid score as UTF-8 JSON without a BOM, up to 8 MiB. If a scratch file helps, write it under `.verify/`, creating that ignored directory if needed. Keep the source recording range as a label. The score's bars and tempo determine playback duration.
 3. Pass the JSON to the validated save command on standard input. On Windows this PowerShell example lets `cmd.exe` forward the original file bytes, including pitch symbols and accented names.
 
@@ -36,7 +36,7 @@ cmd.exe /d /c 'npm.cmd run --silent library:replace -- <ID> < .verify\animation.
 
 On success it prints `{"status":"replaced","previous":{...},"animation":{...}}`. The animation gets the ID of its new content, so list the library again rather than reusing the old ID. The status is `unchanged` when the revision decodes to the same score. The command fails and changes nothing if the old ID isn't in the library, the revised score is invalid, or the revised score is already saved as another entry. Save a copy with `library:read <ID> --out` first if the old version might be wanted back.
 
-The user can rename, split, delete, and move an animation's [section markers](json-specification-v2.md) in the app. An edit rewrites only the `sections` array in the stored text and replaces the entry in place, so the entry's ID changes. List the library again rather than reusing an ID from before an edit.
+The user can rename, split, delete, and move an animation's [section markers](json-specification/json-specification-v2.md) in the app. An edit rewrites only the `sections` array in the stored text and replaces the entry in place, so the entry's ID changes. List the library again rather than reusing an ID from before an edit.
 
 ## Find and read a saved animation
 
@@ -52,7 +52,7 @@ Without `--out`, the command prints the stored JSON text unchanged. A missing ID
 
 ## Combine or replace animations
 
-For consecutive sections, read the saved scores and confirm their order. Check that the format version, recording, instrument, tuning and physical string order, fret count, tempo, and timing grid agree before concatenating their `bars` arrays. If a difference affects interpretation, resolve it from the source or by best judgment, and report the decision. Both versions use one tempo and meter for the combined animation. For [v2 section markers](json-specification-v2.md), add the tick count of the preceding scores to each marker's `startTick` and retain the resulting playback order.
+For consecutive sections, read the saved scores and confirm their order. Check that the format version, recording, instrument, tuning and physical string order, fret count, tempo, and timing grid agree before concatenating their `bars` arrays. If a difference affects interpretation, resolve it from the source or by best judgment, and report the decision. Both versions use one tempo and meter for the combined animation. For [v2 section markers](json-specification/json-specification-v2.md), add the tick count of the preceding scores to each marker's `startTick` and retain the resulting playback order.
 
 Give the combined entry a section label and approximate recording range that describe the whole excerpt. Verify the joined measure and note counts, and that the second section begins at the first section's end without introducing extra time. Save and verify the combined entry first. Keep the originals unless the user asks to remove them. If the user asks for the combination to take the originals' place, replace the earliest-added original with the combined score, so it keeps that place, and then remove the other originals.
 

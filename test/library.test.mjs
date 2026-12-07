@@ -7,9 +7,9 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { noteAt, readPassageJson } from "../dist/renderer/score.js";
 
-const spec = readFileSync(new URL("../docs/json-specification-v1.md", import.meta.url), "utf8");
+const spec = readFileSync(new URL("../docs/json-specification/json-specification-v1.md", import.meta.url), "utf8");
 const example = spec.match(/```json\r?\n([\s\S]*?)\r?\n```/)[1];
-const v2Spec = readFileSync(new URL("../docs/json-specification-v2.md", import.meta.url), "utf8");
+const v2Spec = readFileSync(new URL("../docs/json-specification/json-specification-v2.md", import.meta.url), "utf8");
 const v2Example = v2Spec.match(/```json\r?\n([\s\S]*?)\r?\n```/)[1];
 const bundled = readFileSync(new URL("./fixtures/t-bone-shuffle-v1.json", import.meta.url), "utf8");
 const command = fileURLToPath(new URL("../dist/library-command.cjs", import.meta.url));

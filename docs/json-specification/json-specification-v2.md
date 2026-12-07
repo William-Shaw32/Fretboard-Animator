@@ -88,4 +88,4 @@ Apply each change separately to the complete example.
 
 ## Validation and storage
 
-The shared [Parser](../src/renderer/score.ts) applies the v1 text checks to both versions. It validates marker shape, labels, tick bounds, and order before accepting a passage. The local save command validates the same score text and preserves it for later playback. A malformed marker invalidates the file.
+The shared [Parser](../../src/renderer/score.ts) applies the v1 text checks to both versions. It validates marker shape, labels, tick bounds, and order before accepting a passage. The local save command validates the same score text and preserves it for later playback. A malformed marker invalidates the file.

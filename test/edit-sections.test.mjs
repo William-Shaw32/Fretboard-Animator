@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { openLibrary, readSectionEdits, saveAnimation } from "../dist/library.cjs";
 import { readPassageJson } from "../dist/renderer/score.js";
 
-const v2Spec = readFileSync(new URL("../docs/json-specification-v2.md", import.meta.url), "utf8");
+const v2Spec = readFileSync(new URL("../docs/json-specification/json-specification-v2.md", import.meta.url), "utf8");
 const example = v2Spec.match(/```json\r?\n([\s\S]*?)\r?\n```/)[1];
 const sectionsText = (text) => text.slice(text.indexOf('"sections"'), text.lastIndexOf("]") + 1);
 const notesText = (text) => text.slice(0, text.indexOf('"sections"'));
@@ -92,7 +92,7 @@ test("a bad edit changes nothing, and an edit that duplicates another entry remo
 }));
 
 test("an animation without sections can't be given any by the player", () => withLibrary(async () => {
-  const v1 = readFileSync(new URL("../docs/json-specification-v1.md", import.meta.url), "utf8").match(/```json\r?\n([\s\S]*?)\r?\n```/)[1];
+  const v1 = readFileSync(new URL("../docs/json-specification/json-specification-v1.md", import.meta.url), "utf8").match(/```json\r?\n([\s\S]*?)\r?\n```/)[1];
   const { animation } = await saveAnimation(v1);
   const library = await openLibrary();
   try {

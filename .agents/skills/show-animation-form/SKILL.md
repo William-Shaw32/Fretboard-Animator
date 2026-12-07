@@ -5,6 +5,6 @@ description: Show Fretboard Animator's saved animation request form inline. Use 
 
 # Show the animation request form
 
-Read `docs/animation-request-form.html` from the repository root. Use the Visualize skill to display that exact file inline, with all seven fields visible together. Copy the file unchanged into the current chat's visualization directory if the renderer needs a local copy. Use the repository file for each invocation so the form reflects the current version.
+Read [the saved animation request form](assets/animation-request-form.html), relative to this skill file. Use the Visualize skill to display that exact file inline, with all seven fields visible together. Copy the file unchanged into the current chat's visualization directory if the renderer needs a local copy. Use the repository file for each invocation so the form reflects the current version.
 
 If inline rendering is unavailable, explain the limitation before offering another format. Wait for the user to submit the form before starting animation research.
