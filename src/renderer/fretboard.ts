@@ -4,6 +4,16 @@ export interface FretboardSpec {
   usedFrets: readonly number[];
   /** Frets on the player's instrument. Higher frets are drawn faded, as frets the player doesn't have. */
   playerFrets?: number;
+  /** Told where the string names at the left edge are drawn, whenever the layout changes. */
+  onLabelArea?: (area: LabelArea) => void;
+}
+
+/** The column of string names left of the nut, in CSS pixels from the canvas's top left corner. */
+export interface LabelArea {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
 }
 
 export interface FretboardNote {
@@ -254,6 +264,14 @@ function labelX(layout: Layout): number {
   return layout.left * 0.41;
 }
 
+function labelArea(layout: Layout): LabelArea {
+  const x = labelX(layout);
+  const half = Math.max(14, x - 3);
+  const top = stringY(layout, 0, layout.left) - 15;
+  const bottom = stringY(layout, layout.stringCount - 1, layout.left) + 15;
+  return { left: x - half, top, width: half * 2, height: bottom - top };
+}
+
 function strokeString(context: CanvasRenderingContext2D, layout: Layout, string: number, style: string | CanvasGradient, width: number): void {
   context.strokeStyle = style;
   context.lineWidth = width;
@@ -450,6 +468,7 @@ export class FretboardView {
     const playerFrets = this.spec.playerFrets ?? Infinity;
     drawFurniture(this.backdropContext, this.layout, this.spec.strings, playerFrets);
     drawMissingFrets(this.backdropContext, this.layout, playerFrets);
+    this.spec.onLabelArea?.(labelArea(this.layout));
     this.draw();
   }
 

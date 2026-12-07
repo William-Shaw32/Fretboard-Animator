@@ -60,6 +60,23 @@
 
           <div id="board-mount" class="board-mount">
             <canvas id="fretboard" role="img" aria-label="Animated fretboard"></canvas>
+            <!-- Sits over the string names the canvas draws left of the nut, to retune every string at once. -->
+            <button id="tuning-button" class="tuning-button" type="button" aria-haspopup="true" aria-expanded="false"
+              aria-controls="tuning-options" aria-keyshortcuts="ArrowUp ArrowDown" hidden></button>
+            <div id="tuning-options" class="tuning-options" role="group" aria-label="Tuning" hidden>
+              <span class="tuning-options-title">Tuning</span>
+              <div class="tuning-stepper">
+                <button id="tuning-down" class="tuning-step" type="button" aria-label="Tune down a semitone" title="Tune down a semitone">
+                  <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 6h7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                </button>
+                <output id="tuning-shift" class="tuning-shift" aria-live="polite"></output>
+                <button id="tuning-up" class="tuning-step" type="button" aria-label="Tune up a semitone" title="Tune up a semitone">
+                  <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 6h7M6 2.5v7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                </button>
+              </div>
+              <p id="tuning-strings" class="tuning-strings"></p>
+              <button id="tuning-reset" class="tuning-reset" type="button">Reset to recorded tuning</button>
+            </div>
           </div>
 
           <div class="transport" role="group" aria-label="Playback controls">

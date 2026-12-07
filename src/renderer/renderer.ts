@@ -11,6 +11,9 @@ import { keyAt, noteAt, readPassageJson, type Passage, type TimedNote } from "./
 import { mountSectionStrip, type SectionStrip } from "./section-strip.js";
 import { formatBpm, mountTempoField } from "./tempo-field.js";
 import { describeTick, meterLabel, mountTimeline, type Timeline } from "./timeline.js";
+import {
+  describeShift, loadTuningShift, saveTuningShift, shiftLimits, shiftPassage, tuningNames,
+} from "./tuning-shift.js";
 
 function required<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -49,10 +52,10 @@ function showInstrument(instrument: string): void {
   updateText("board-title", `${name.charAt(0).toUpperCase()}${name.slice(1)} Fretboard`);
 }
 
-function showTuning(tuning: readonly { name: string }[]): void {
+function showTuning(tuning: readonly { name: string }[], recorded?: string): void {
   const readout = required("tuning-readout");
-  readout.title = [...tuning].reverse().map(string => string.name).join(" · ");
-  readout.textContent = readout.title;
+  readout.textContent = [...tuning].reverse().map(string => string.name).join(" · ");
+  readout.title = recorded ? `${readout.textContent} (recorded in ${recorded})` : readout.textContent;
 }
 
 function showMetronome(button: HTMLElement): void {
@@ -92,6 +95,99 @@ metronomeOptions.addEventListener("keydown", event => {
   showMetronomeOptions(false, true);
 });
 
+const boardMount = required("board-mount");
+const tuningButton = required<HTMLButtonElement>("tuning-button");
+const tuningOptions = required("tuning-options");
+const tuningDown = required<HTMLButtonElement>("tuning-down");
+const tuningUp = required<HTMLButtonElement>("tuning-up");
+const tuningReset = required<HTMLButtonElement>("tuning-reset");
+
+/** The open animation's tuning, as the tuning control needs it. */
+interface TuningControl {
+  /** Semitones every string is moved from the recorded tuning. */
+  shift: number;
+  limits: [low: number, high: number];
+  /** String names from the lowest string, as recorded and as now tuned. */
+  recorded: string;
+  current: string;
+  signal: AbortSignal;
+  retune(semitones: number): void;
+}
+let tuning: TuningControl | undefined;
+
+/** Fills in the tuning panel and the string names' label. */
+function showTuningShift(): void {
+  if (!tuning) return;
+  const { shift, limits: [low, high], recorded, current } = tuning;
+  required("tuning-shift").textContent = describeShift(shift);
+  required("tuning-strings").textContent = current;
+  tuningDown.disabled = shift <= low;
+  tuningUp.disabled = shift >= high;
+  tuningReset.disabled = shift === 0;
+  tuningButton.setAttribute("aria-label", `Tuning: ${current}${shift === 0 ? "" : `, ${describeShift(shift)} from the recording`}`);
+  tuningButton.title = shift === 0 ? "Change the tuning" : `${describeShift(shift)} from the recorded ${recorded}. Click to change.`;
+}
+
+/** Opens the tuning panel beside the string names, kept inside the fretboard. */
+function showTuningOptions(open: boolean, returnFocus = false): void {
+  if (open && (!tuning || tuningButton.hidden)) return;
+  tuningOptions.hidden = !open;
+  tuningButton.setAttribute("aria-expanded", String(open));
+  if (open) {
+    showTuningShift();
+    tuningOptions.style.left = `${tuningButton.offsetLeft + tuningButton.offsetWidth + 10}px`;
+    const room = boardMount.clientHeight - tuningOptions.offsetHeight - 8;
+    tuningOptions.style.top = `${Math.max(8, Math.min(tuningButton.offsetTop, room))}px`;
+    (tuningUp.disabled ? tuningDown : tuningUp).focus();
+  } else if (returnFocus) tuningButton.focus();
+}
+
+function stepTuning(semitones: number): void {
+  if (tuning) tuning.retune(tuning.shift + semitones);
+}
+
+tuningButton.addEventListener("click", () => showTuningOptions(tuningOptions.hasAttribute("hidden")));
+tuningButton.addEventListener("keydown", event => {
+  if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+  event.preventDefault();
+  stepTuning(event.key === "ArrowUp" ? 1 : -1);
+});
+tuningButton.addEventListener("contextmenu", event => {
+  event.preventDefault();
+  if (!tuning) return;
+  showTuningOptions(false);
+  const { shift, recorded } = tuning;
+  openContextMenu({
+    label: "Tuning options",
+    items: [{
+      text: "Reset to recorded tuning",
+      hint: recorded,
+      enabled: shift !== 0,
+      run: () => tuning?.retune(0),
+    }],
+    x: event.clientX,
+    y: event.clientY,
+    signal: tuning.signal,
+    returnFocus: tuningButton,
+  });
+});
+tuningDown.addEventListener("click", () => stepTuning(-1));
+tuningUp.addEventListener("click", () => stepTuning(1));
+tuningReset.addEventListener("click", () => {
+  tuning?.retune(0);
+  tuningDown.focus();
+});
+document.addEventListener("pointerdown", event => {
+  if (tuningOptions.hasAttribute("hidden") || !(event.target instanceof Node)) return;
+  if (!tuningOptions.contains(event.target) && !tuningButton.contains(event.target)) showTuningOptions(false);
+});
+tuningOptions.addEventListener("keydown", event => {
+  if (event.key !== "Escape") return;
+  event.preventDefault();
+  event.stopPropagation();
+  showTuningOptions(false, true);
+});
+
 /**
  * The state before any animation is opened: an empty full neck in standard bass tuning. Fields with nothing to
  * show are blank but keep their space, so opening an animation fills them in without moving anything. The
@@ -115,6 +211,10 @@ function mountEmpty(): () => void {
   showInstrument("Bass");
   showTuning(emptyTuning);
   canvas.setAttribute("aria-label", "4-string bass fretboard, standard tuning");
+  // The tuning belongs to an animation, so it can only be changed once one is open.
+  tuning = undefined;
+  showTuningOptions(false);
+  tuningButton.hidden = true;
   fitButton.disabled = true;
   fitButton.setAttribute("aria-pressed", "false");
   fullButton.disabled = false;
@@ -174,8 +274,14 @@ interface Resume {
   message: string;
 }
 
-function mount(passage: Passage, id: string, resume?: Resume): () => void {
+function mount(recorded: Passage, id: string, resume?: Resume): () => void {
   let animationId = id;
+  // The player can retune every string by the same amount, keeping the researched fingering. The rest of the
+  // player works from the retuned passage, so the note names, the sound, and the key follow the tuning.
+  const identity = animationKey({ ...recorded, id: "" });
+  const limits = shiftLimits(recorded);
+  const shift = Math.max(limits[0], Math.min(limits[1], loadTuningShift(identity)));
+  const passage = shiftPassage(recorded, shift);
   const canvas = required<HTMLCanvasElement>("fretboard");
   const playButton = required<HTMLButtonElement>("play-button");
   const startButton = required<HTMLButtonElement>("start-button");
@@ -203,7 +309,10 @@ function mount(passage: Passage, id: string, resume?: Resume): () => void {
     // with the extra frets faded, so the player sees from the start that their instrument is short.
     fretCount: Math.max(playerFretCount, ...usedFrets),
     usedFrets,
-    playerFrets: playerFretCount
+    playerFrets: playerFretCount,
+    onLabelArea: ({ left, top, width, height }) => {
+      Object.assign(tuningButton.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
+    },
   });
 
   updateText("piece-title", passage.title);
@@ -211,7 +320,9 @@ function mount(passage: Passage, id: string, resume?: Resume): () => void {
   const instrument = passage.performer ? `${passage.performer} on ${passage.instrument.toLowerCase()}` : passage.instrument;
   updateText("piece-range", [passage.section, passage.recordingRange].filter(Boolean).join(" · "));
   showInstrument(passage.instrument);
-  showTuning(passage.tuning);
+  const recordedNames = tuningNames(recorded.tuning);
+  const currentNames = tuningNames(passage.tuning);
+  showTuning(passage.tuning, shift === 0 ? undefined : recordedNames);
   updateText("duration", formatTime(passage.duration));
   canvas.setAttribute("aria-label", `${passage.tuning.length}-string ${passage.instrument.toLowerCase()} fretboard`);
   status.classList.add("sr-only");
@@ -226,7 +337,7 @@ function mount(passage: Passage, id: string, resume?: Resume): () => void {
   const { timing } = passage;
 
   // How the metronome clicks for this animation, as the player last set it.
-  const metronomeKey = animationKey({ ...passage, id: "" });
+  const metronomeKey = identity;
   let clickSettings = loadMetronomeSettings(metronomeKey);
   // The loud clicks, which the light pulses with. Soft clicks between beats don't flash it.
   let pulses: MetronomeClick[] = [];
@@ -481,6 +592,27 @@ function mount(passage: Passage, id: string, resume?: Resume): () => void {
     }
   }
 
+  /**
+   * Retunes every string by the same number of semitones from the recording, then reloads the animation with the
+   * new tuning, picking up at the same bar and beat. Nothing is saved: it's remembered for this session only.
+   */
+  function retune(semitones: number): void {
+    const next = Math.max(limits[0], Math.min(limits[1], semitones));
+    if (next === shift || signal.aborted) return;
+    // A section or tempo save in flight would finish on the animation this replaces.
+    if (history.busy) {
+      announce("Still saving. Try again in a moment.");
+      return;
+    }
+    saveTuningShift(identity, next);
+    const names = tuningNames(shiftPassage(recorded, next).tuning);
+    const message = next === 0 ? `Recorded tuning, ${names}.` : `Tuned ${describeShift(next)}: ${names}.`;
+    show(shiftPassage(passage, -shift), animationId, { tick: timing.tickAtSeconds(player.position), play: player.playing, message });
+  }
+  tuning = { shift, limits, recorded: recordedNames, current: currentNames, signal, retune };
+  tuningButton.hidden = false;
+  showTuningShift();
+
   /** The tempo under the playhead. */
   const currentTempo = (): { startTick: number; bpm: number } => timing.bpmAtTick(timing.tickAtSeconds(player.position));
 
@@ -628,7 +760,11 @@ let unmountPlayer: (() => void) | undefined = mountEmpty();
 
 /** Mounts a saved score in place of whatever is open. */
 function reopen(json: string, id: string, resume?: Resume): void {
-  const passage = readPassageJson(json);
+  show(readPassageJson(json), id, resume);
+}
+
+/** Mounts a passage, as recorded, in place of whatever is open. */
+function show(passage: Passage, id: string, resume?: Resume): void {
   const previousPlayer = unmountPlayer;
   unmountPlayer = mount(passage, id, resume);
   previousPlayer?.();

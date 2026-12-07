@@ -238,6 +238,109 @@ h1, h2, p, dl, dd { margin: 0; }
   height: 100%;
 }
 
+/* Transparent over the string names drawn on the canvas, so they show through. It lights up on hover to show
+   that the tuning can be changed. Its position and size follow the fretboard's layout. */
+.tuning-button {
+  position: absolute;
+  z-index: 2;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.tuning-button[hidden] { display: none; }
+
+.tuning-button:hover, .tuning-button[aria-expanded="true"] {
+  border-color: #ffffff2e;
+  background: #ffffff12;
+  box-shadow: 0 0 14px #ffffff14;
+}
+
+.tuning-button:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: 1px;
+}
+
+.tuning-options {
+  position: absolute;
+  z-index: 20;
+  width: 212px;
+  display: grid;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid #3c3c3c;
+  border-radius: 9px;
+  background: #1f1f1f;
+  box-shadow: 0 10px 30px #000a;
+}
+
+.tuning-options[hidden] { display: none; }
+
+.tuning-options-title {
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.tuning-stepper {
+  display: grid;
+  grid-template-columns: 30px 1fr 30px;
+  align-items: center;
+  gap: 6px;
+}
+
+.tuning-step {
+  height: 30px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid #414141;
+  border-radius: 7px;
+  color: #d0d0d0;
+  background: #272727;
+  transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease;
+}
+
+.tuning-step:hover:not(:disabled) {
+  color: var(--paper);
+  background: #353535;
+  border-color: #575757;
+}
+
+.tuning-step:disabled { opacity: .35; }
+
+.tuning-shift {
+  color: var(--paper);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.tuning-strings {
+  margin: 0;
+  text-align: center;
+}
+
+.tuning-strings {
+  color: var(--paper);
+  font: 600 15px "Cascadia Mono", Consolas, monospace;
+  letter-spacing: .12em;
+}
+
+.tuning-reset {
+  padding: 6px 8px;
+  border: 1px solid #3a3a3a;
+  border-radius: 6px;
+  color: var(--paper);
+  background: #161616;
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.tuning-reset:hover:not(:disabled) { background: #2a2a2a; }
+.tuning-reset:disabled { color: var(--faint); }
+
 .transport {
   display: grid;
   gap: 12px;

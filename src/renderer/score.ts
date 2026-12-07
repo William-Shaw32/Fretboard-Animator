@@ -1,7 +1,7 @@
 import { decodeScoreJson } from "./score-json.js";
 import { createScoreTiming, readBeatUnit, type ScoreMeter, type ScoreTempo, type ScoreTiming } from "./score-timing.js";
 
-interface TunedString {
+export interface TunedString {
   name: string;
   midi: number;
 }
@@ -81,7 +81,7 @@ export interface Passage extends Score {
   keys: KeyMarker[];
 }
 
-const pitchNames = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
+export const pitchNames = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
 const sharedPassageKeys = [
   "schemaVersion", "title", "artist", "performer", "instrument", "section", "recordingRange",
   "fretCount", "tuning", "ticksPerBeat", "bars",
