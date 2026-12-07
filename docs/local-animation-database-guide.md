@@ -22,7 +22,7 @@ Research the passage by following the [Research Guide](research-guide.md) before
 
 4. Check the exit code and parse the result. `saved` means a new entry was added. `already-saved` means the same decoded score already exists. Both results include its ID and display metadata. A nonzero exit code means the save failed. Read the diagnostic and correct the score if the intended values are known. Use `npm.cmd run --silent library:list` to verify the ID appears in the intended library.
 
-Use the library commands for every database operation: `library:save`, `library:replace`, `library:list`, `library:read`, `library:remove`, and `library:compact`. Don't open the SQLite file directly. If an operation has no command yet, add one to `src/library-command.cts` with a test rather than running a one-off script.
+Use the library commands for every database operation: `library:save`, `library:replace`, `library:set-research`, `library:list`, `library:read`, `library:remove`, and `library:compact`. Don't open the SQLite file directly. If an operation has no command yet, add one to `src/library-command.cts` with a test rather than running a one-off script.
 
 Use the save command only for a new animation. It validates the score before writing and keeps the original JSON text. Whitespace and object key order alone leave the ID unchanged. Changes to the decoded score, including metadata, create a separate entry. Tell the user the title and section that were saved, or that the entry was already present.
 
@@ -36,7 +36,15 @@ cmd.exe /d /c 'npm.cmd run --silent library:replace -- <ID> < .verify\animation.
 
 On success it prints `{"status":"replaced","previous":{...},"animation":{...}}`. The animation gets the ID of its new content, so list the library again rather than reusing the old ID. The status is `unchanged` when the revision decodes to the same score. The command fails and changes nothing if the old ID isn't in the library, the revised score is invalid, or the revised score is already saved as another entry. Save a copy with `library:read <ID> --out` first if the old version might be wanted back.
 
-The user can rename, split, delete, and move an animation's [section markers](json-specification/json-specification-v2.md) in the app, and change the BPM of any of its tempos. An edit rewrites only the `sections` array or that one BPM in the stored text and replaces the entry in place, so the entry's ID changes. A saved tempo may therefore be the user's choice rather than the researched one. The library also keeps each entry's researched score, as `library:save` or `library:replace` last wrote it, and the app can reset tempos to it. A replacement becomes the new researched score. List the library again rather than reusing an ID from before an edit.
+The user can rename, split, delete, and move an animation's [section markers](json-specification/json-specification-v2.md) in the app, and change the BPM of any of its tempos. An edit rewrites only the `sections` array or that one BPM in the stored text and replaces the entry in place, so the entry's ID changes. A saved tempo may therefore be the user's choice rather than the researched one. The library also keeps each entry's researched score, as `library:save` or `library:replace` last wrote it, and the app can reset tempos and sections to it. A replacement becomes the new researched score. List the library again rather than reusing an ID from before an edit.
+
+To change only what the app's resets go back to, without changing what the animation plays, pipe a score to `library:set-research`:
+
+```powershell
+cmd.exe /d /c 'npm.cmd run --silent library:set-research -- <ID> < .verify\research.json'
+```
+
+The score must match the saved one apart from its section markers and tempo BPMs. The entry keeps its ID and place in the list. It prints `{"status":"updated","animation":{...}}`, or `unchanged` when the researched copy already matched. Use it when the stored score holds the user's edits but the researched values were lost, such as edits made before the library kept a researched copy.
 
 ## Find and read a saved animation
 

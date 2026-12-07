@@ -113,11 +113,11 @@ test("resets go back to the researched tempos, which only the library command ch
   const library = await openLibrary();
   try {
     const researched = [{ startTick: 0, bpm: 120 }, { startTick: 6, bpm: 60 }];
-    assert.deepEqual(library.researchedTempos(animation.id), researched);
+    assert.deepEqual(library.researched(animation.id).tempos, researched);
     const edited = library.setTempos(animation.id, [{ startTick: 0, bpm: 90 }, { startTick: 6, bpm: 45.5 }]);
     assert.deepEqual(readPassageJson(library.read(edited.id)).timing.tempos.map(({ bpm }) => bpm), [90, 45.5]);
     // Edits in the player leave the researched copy alone.
-    assert.deepEqual(library.researchedTempos(edited.id), researched);
+    assert.deepEqual(library.researched(edited.id).tempos, researched);
     // Resetting both in one save gives back the original entry.
     assert.equal(library.setTempos(edited.id, researched).id, animation.id);
     // Nothing is saved when any tempo in the list can't be.
@@ -133,7 +133,7 @@ test("resets go back to the researched tempos, which only the library command ch
   const { animation: replaced } = await replaceAnimation(animation.id, revised);
   const reopened = await openLibrary();
   try {
-    assert.deepEqual(reopened.researchedTempos(replaced.id), [{ startTick: 0, bpm: 120 }, { startTick: 6, bpm: 66 }]);
+    assert.deepEqual(reopened.researched(replaced.id).tempos, [{ startTick: 0, bpm: 120 }, { startTick: 6, bpm: 66 }]);
   } finally {
     reopened.close();
   }
@@ -165,14 +165,14 @@ test("a library from before researched copies counts its saved scores as researc
 
   const library = await openLibrary();
   try {
-    assert.deepEqual(library.researchedTempos("a".repeat(64)), [{ startTick: 0, bpm: 120 }, { startTick: 6, bpm: 60 }]);
+    assert.deepEqual(library.researched("a".repeat(64)).tempos, [{ startTick: 0, bpm: 120 }, { startTick: 6, bpm: 60 }]);
   } finally {
     library.close();
   }
   const { animation } = await saveAnimation(v1);
   const again = await openLibrary();
   try {
-    assert.deepEqual(again.researchedTempos(animation.id), [{ startTick: 0, bpm: readPassageJson(v1).bpm }]);
+    assert.deepEqual(again.researched(animation.id).tempos, [{ startTick: 0, bpm: readPassageJson(v1).bpm }]);
   } finally {
     again.close();
   }

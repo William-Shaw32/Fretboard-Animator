@@ -19,6 +19,8 @@ export interface SectionStripOptions {
   save?(sections: SectionEdit[]): Promise<void>;
   /** The open animation's undo history, shared with tempo edits. */
   history: EditHistory;
+  /** The sections as researched, before any edits in the player, for resetting them. */
+  researched?: Promise<SectionEdit[] | undefined>;
 }
 
 /**
@@ -49,8 +51,9 @@ export interface SectionStrip {
 
 /**
  * The strip of song sections under the scrubber. Sections cover the song with no gaps: each runs from its start to
- * the next section's start. Click to jump, double-click to rename, right-click for Rename, Split at playhead, and Delete, drag a boundary to
- * move it (snapping to bars, or beats with Shift). Every edit saves at once, and goes in the shared undo history.
+ * the next section's start. Click to jump, double-click to rename, right-click for Rename, Split at playhead, Delete,
+ * and a reset of every section to the researched ones. Drag a boundary to move it (snapping to bars, or beats with
+ * Shift). Every edit saves at once, and goes in the shared undo history.
  */
 export function mountSectionStrip(options: SectionStripOptions): SectionStrip {
   const { passage, container, readout, readoutGroup, signal } = options;
@@ -62,6 +65,10 @@ export function mountSectionStrip(options: SectionStripOptions): SectionStrip {
   let shown = -2;
   let lastPosition = 0;
   let closeMenu: (() => void) | undefined;
+  let researched: SectionEdit[] | undefined;
+  void options.researched?.then(sections => {
+    researched = sections?.length ? sections : undefined;
+  });
   const measure = document.createElement("canvas").getContext("2d")!;
 
   const edits = (): SectionEdit[] => passage.sections.map(({ label, startTick }) => ({ label, startTick }));
@@ -280,6 +287,13 @@ export function mountSectionStrip(options: SectionStripOptions): SectionStrip {
           run: () => void split(index),
         },
         { text: "Delete", hint: "Del", enabled: passage.sections.length > 1, run: () => deleteSection(index) },
+        // Not just this section: puts back every section as researched.
+        {
+          text: "Reset song sections to researched default",
+          enabled: researched !== undefined && JSON.stringify(researched) !== JSON.stringify(edits()),
+          separated: true,
+          run: () => void commit(researched!.map(section => ({ ...section })), "Song sections reset to the researched default."),
+        },
       ],
       x,
       y,

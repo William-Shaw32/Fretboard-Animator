@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { openLibrary, readSectionEdits, saveAnimation } from "../dist/library.cjs";
+import { openLibrary, readSectionEdits, saveAnimation, setResearch } from "../dist/library.cjs";
 import { readPassageJson } from "../dist/renderer/score.js";
 
 const v2Spec = readFileSync(new URL("../docs/json-specification/json-specification-v2.md", import.meta.url), "utf8");
@@ -107,3 +107,40 @@ test("section edits from the player are trimmed and checked before they reach th
   assert.throws(() => readSectionEdits([{ label: 3, startTick: 0 }]), /needs a name/);
   assert.throws(() => readSectionEdits([{ label: "Verse", startTick: 1.5 }]), /invalid start/);
 });
+
+test("the researched sections stay as saved while the player edits them", () => withLibrary(async () => {
+  const { animation } = await saveAnimation(example);
+  const original = readPassageJson(example).sections.map(({ label, startTick }) => ({ label, startTick }));
+  const library = await openLibrary();
+  try {
+    assert.deepEqual(library.researched(animation.id).sections, original);
+    const edited = library.setSections(animation.id, [{ label: "Everything", startTick: 0 }]);
+    assert.deepEqual(library.researched(edited.id).sections, original);
+    // Resetting to them gives back the original entry.
+    assert.equal(library.setSections(edited.id, library.researched(edited.id).sections).id, animation.id);
+  } finally {
+    library.close();
+  }
+}));
+
+test("set-research changes what resets go back to, and nothing else", () => withLibrary(async () => {
+  const { animation } = await saveAnimation(example);
+  const original = readPassageJson(example).sections.map(({ label, startTick }) => ({ label, startTick }));
+  const research = example.replace(`"label": "${original[0].label}"`, '"label": "Researched name"');
+  assert.notEqual(research, example);
+  assert.deepEqual(await setResearch(animation.id, research), { status: "updated", animation: JSON.parse(JSON.stringify(animation)) });
+  assert.equal((await setResearch(animation.id, research)).status, "unchanged");
+  const library = await openLibrary();
+  try {
+    assert.equal(library.researched(animation.id).sections[0].label, "Researched name");
+    // What plays is unchanged.
+    assert.equal(library.read(animation.id), example);
+    assert.deepEqual(library.list().map(({ id }) => id), [animation.id]);
+  } finally {
+    library.close();
+  }
+  // Anything besides sections and tempo BPMs must match the saved score.
+  await assert.rejects(setResearch(animation.id, example.replace('"title": "Section marker example"', '"title": "Other"')),
+    /must match the saved one/);
+  await assert.rejects(setResearch("0".repeat(64), example), /not found/);
+}));

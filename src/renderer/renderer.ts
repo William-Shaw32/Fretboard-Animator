@@ -483,14 +483,14 @@ function mount(passage: Passage, id: string, resume?: Resume): () => void {
   /** The tempo under the playhead. */
   const currentTempo = (): { startTick: number; bpm: number } => timing.bpmAtTick(timing.tickAtSeconds(player.position));
 
-  // The tempos as researched, for the reset options. Read once: edits in the player never change them.
-  const researched = library?.researchedTempos(animationId).catch((error: unknown) => {
-    console.error("Could not read the researched tempos.", error);
+  // The tempos and sections as researched, for the reset options. Read once: edits in the player never change them.
+  const researched = library?.researched(animationId).catch((error: unknown) => {
+    console.error("Could not read the researched tempos and sections.", error);
     return undefined;
   });
 
   async function openTempoMenu(x: number, y: number): Promise<void> {
-    const tempos = await researched;
+    const tempos = (await researched)?.tempos;
     if (signal.aborted || history.busy) return;
     const researchedAt = new Map(tempos?.map(({ startTick, bpm }) => [startTick, bpm]));
     const changed = timing.tempos
@@ -580,6 +580,7 @@ function mount(passage: Passage, id: string, resume?: Resume): () => void {
       animationId = await library.setSections(animationId, sections);
     }),
     history,
+    researched: researched?.then(research => research?.sections),
   });
 
   // Ctrl+Z and Ctrl+Y undo and redo the last edit, whether to the sections or the tempo.

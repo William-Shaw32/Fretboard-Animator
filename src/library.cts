@@ -46,10 +46,10 @@ export interface AnimationLibrary {
   /** Sets several tempos in one save, such as a reset of every edited tempo to its researched BPM. */
   setTempos(id: string, tempos: readonly TempoEdit[]): AnimationSummary;
   /**
-   * The tempos as researched: as the score was last saved or replaced by the library command, before any edits in
-   * the player.
+   * The tempos and section markers as researched: as the score was last saved or replaced by the library command,
+   * before any edits in the player. A score without section markers has none.
    */
-  researchedTempos(id: string): TempoEdit[];
+  researched(id: string): Researched;
   close(): void;
 }
 
@@ -61,6 +61,11 @@ export interface SectionEdit {
 export interface TempoEdit {
   startTick: number;
   bpm: number;
+}
+
+export interface Researched {
+  tempos: TempoEdit[];
+  sections: SectionEdit[];
 }
 
 export const maxSectionLabelLength = 80;
@@ -144,10 +149,14 @@ export async function openLibrary(): Promise<AnimationLibrary> {
     const row = database.prepare("SELECT score_json FROM animations WHERE id = ?").get(id);
     return (row?.score_json as string | undefined) ?? null;
   };
-  const researchedTempos = (id: string): TempoEdit[] => {
+  const researched = (id: string): Researched => {
     const row = database.prepare("SELECT research_json FROM animations WHERE id = ?").get(id);
     if (!row) throw new Error("The animation was not found.");
-    return readPassageJson(row.research_json as string).timing.tempos.map(({ startTick, bpm }) => ({ startTick, bpm }));
+    const { timing, sections } = readPassageJson(row.research_json as string);
+    return {
+      tempos: timing.tempos.map(({ startTick, bpm }) => ({ startTick, bpm })),
+      sections: sections.map(({ label, startTick }) => ({ label, startTick })),
+    };
   };
   /**
    * Replaces values' text in a saved score, so the notes and the rest of the stored score keep their original text.
@@ -202,16 +211,16 @@ export async function openLibrary(): Promise<AnimationLibrary> {
     },
     setTempo: (id, startTick, bpm) => setTempos(id, [{ startTick, bpm }]),
     setTempos: (id, tempos) => setTempos(id, tempos),
-    researchedTempos,
+    researched,
     close: () => database.close(),
   };
 
   function setTempos(id: string, tempos: readonly TempoEdit[]): AnimationSummary {
     const edits = readTempoEdits(tempos);
-    const researched = new Map(researchedTempos(id).map(({ startTick, bpm }) => [startTick, bpm]));
+    const researchedAt = new Map(researched(id).tempos.map(({ startTick, bpm }) => [startTick, bpm]));
     return rewrite(id, (_text, spans, score) => edits.map(({ startTick, bpm }) => {
       // A tempo can always go back to its researched BPM, even outside the limits for an edit.
-      const text = researched.get(startTick) === bpm ? String(bpm) : readTempoEdit(startTick, bpm).bpm;
+      const text = researchedAt.get(startTick) === bpm ? String(bpm) : readTempoEdit(startTick, bpm).bpm;
       // Version 3 lists its tempos. Older formats have a single top-level bpm, which starts at tick 0.
       const list = (score as { tempos?: { startTick: number }[] }).tempos;
       const path = list
@@ -327,15 +336,65 @@ export async function replaceAnimation(oldId: string, text: string): Promise<Rep
   }
 }
 
+interface SetResearchResult {
+  /** `unchanged` when the researched copy already decodes to the given score. */
+  status: "updated" | "unchanged";
+  animation: AnimationSummary;
+}
+
+/**
+ * Sets what the player's resets go back to for a saved animation, without changing what it plays. The researched
+ * score must match the saved one apart from its section markers and tempo BPMs, the values the player edits.
+ */
+export async function setResearch(id: string, text: string): Promise<SetResearchResult> {
+  if (!isAnimationId(id)) throw new Error("set-research needs one full animation ID from list.");
+  const { readPassageJson } = await import("./renderer/score.js");
+  const research = prepareAnimation(text, readPassageJson);
+  const database = await connectLibrary();
+  try {
+    database.exec("BEGIN IMMEDIATE");
+    try {
+      const row = database.prepare("SELECT score_json, research_json, summary FROM animations WHERE id = ?").get(id);
+      if (!row) throw new Error(`Animation ${id} was not found. Nothing was changed.`);
+      if (withoutEditableValues(research.text) !== withoutEditableValues(row.score_json as string)) {
+        throw new Error("The researched score must match the saved one apart from its sections and tempo BPMs. Nothing was changed.");
+      }
+      const previous = prepareAnimation(row.research_json as string, readPassageJson);
+      database.prepare("UPDATE animations SET research_json = ? WHERE id = ?").run(research.text, id);
+      database.exec("COMMIT");
+      const status = previous.summary.id === research.summary.id ? "unchanged" : "updated";
+      return { status, animation: JSON.parse(row.summary as string) as AnimationSummary };
+    } catch (error) {
+      if (database.isTransaction) database.exec("ROLLBACK");
+      throw error;
+    }
+  } finally {
+    database.close();
+  }
+}
+
+/** A score's decoded content without the values the player edits, for comparing two versions of one animation. */
+function withoutEditableValues(text: string): string {
+  const score = JSON.parse(text) as Record<string, unknown>;
+  delete score.sections;
+  delete score.bpm;
+  if (Array.isArray(score.tempos)) score.tempos = score.tempos.map(tempo => ({ ...tempo, bpm: null }));
+  return canonicalJson(score);
+}
+
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, item: unknown) => {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) return item;
+    const fields = item as Record<string, unknown>;
+    return Object.fromEntries(Object.keys(fields).sort().map((key) => [key, fields[key]]));
+  });
+}
+
 function prepareAnimation(text: string, parse: ParseAnimation): PreparedAnimation {
   if (Buffer.byteLength(text, "utf8") > maxAnimationBytes) throw new Error("Animation JSON exceeds 8 MiB.");
   const { title, artist, instrument, section, performer, recordingRange } = parse(text);
   // Use decoded values for identity and preserve the original JSON for playback.
-  const canonical = JSON.stringify(JSON.parse(text), (_key, value: unknown) => {
-    if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
-    const fields = value as Record<string, unknown>;
-    return Object.fromEntries(Object.keys(fields).sort().map((key) => [key, fields[key]]));
-  });
+  const canonical = canonicalJson(JSON.parse(text));
   const id = createHash("sha256").update(canonical).digest("hex");
   return { text, summary: { id, title, artist, instrument, section, performer, recordingRange } };
 }

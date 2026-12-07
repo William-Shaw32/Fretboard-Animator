@@ -8,12 +8,18 @@ interface AnimationLibrary {
   read(id: string): Promise<string | null>;
   setSections(id: string, sections: SectionEdit[]): Promise<AnimationSummary>;
   setTempos(id: string, tempos: TempoEdit[]): Promise<AnimationSummary>;
-  researchedTempos(id: string): Promise<TempoEdit[]>;
+  researched(id: string): Promise<Researched>;
 }
 
 export interface SectionEdit {
   label: string;
   startTick: number;
+}
+
+/** The tempos and section markers as researched, before any edits in the player. */
+export interface Researched {
+  tempos: TempoEdit[];
+  sections: SectionEdit[];
 }
 
 /** The BPM of the tempo that starts at `startTick`. */
@@ -27,8 +33,8 @@ export interface LibraryControls {
   setSections(id: string, sections: SectionEdit[]): Promise<string>;
   /** Saves the BPMs of tempos, in one save, and returns the animation's new ID and score, to reload it. */
   setTempos(id: string, tempos: TempoEdit[]): Promise<{ id: string; json: string }>;
-  /** The tempos as researched, before any edits in the player. */
-  researchedTempos(id: string): Promise<TempoEdit[]>;
+  /** The tempos and section markers as researched, before any edits in the player. */
+  researched(id: string): Promise<Researched>;
 }
 
 declare global {
@@ -359,6 +365,6 @@ export function mountLibrary(openAnimation: (json: string, id: string) => void):
       if (json === null) throw new Error("The edited animation could not be read back.");
       return { id: newId, json };
     },
-    researchedTempos: id => api.researchedTempos(id),
+    researched: id => api.researched(id),
   };
 }

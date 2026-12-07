@@ -3,6 +3,8 @@ export interface MenuItem {
   /** A short note on the right, such as a shortcut or the value the item would set. */
   hint?: string;
   enabled: boolean;
+  /** Draws a line above the item, to set apart one that acts on more than what was right-clicked. */
+  separated?: boolean;
   run(): void;
 }
 
@@ -35,7 +37,13 @@ export function openContextMenu(options: ContextMenuOptions): () => void {
     if (refocus) options.returnFocus?.focus({ preventScroll: true });
   };
 
-  const entries = options.items.map(({ text, hint, enabled, run }) => {
+  const entries = options.items.map(({ text, hint, enabled, separated, run }) => {
+    if (separated) {
+      const line = document.createElement("div");
+      line.className = "context-menu-separator";
+      line.setAttribute("role", "separator");
+      menu.append(line);
+    }
     const item = document.createElement("button");
     item.type = "button";
     item.className = "context-menu-item";

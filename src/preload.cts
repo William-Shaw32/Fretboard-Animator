@@ -9,6 +9,6 @@ contextBridge.exposeInMainWorld("animationLibrary", {
     ipcRenderer.invoke("animation-library:set-sections", id, sections),
   setTempos: (id: string, tempos: { startTick: number; bpm: number }[]) =>
     ipcRenderer.invoke("animation-library:set-tempos", id, tempos),
-  // The tempos as researched, before any edits in the player, for resetting them.
-  researchedTempos: (id: string) => ipcRenderer.invoke("animation-library:researched-tempos", id),
+  // The tempos and sections as researched, before any edits in the player, for resetting them.
+  researched: (id: string) => ipcRenderer.invoke("animation-library:researched", id),
 });

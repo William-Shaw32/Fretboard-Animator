@@ -72,10 +72,10 @@ ipcMain.handle("animation-library:set-tempos", async (event, id: unknown, tempos
   return (await getLibrary()).setTempos(id, readTempoEdits(tempos));
 });
 
-ipcMain.handle("animation-library:researched-tempos", async (event, id: unknown) => {
+ipcMain.handle("animation-library:researched", async (event, id: unknown) => {
   checkLibraryCaller(event);
   if (!isAnimationId(id)) throw new Error("Invalid animation ID.");
-  return (await getLibrary()).researchedTempos(id);
+  return (await getLibrary()).researched(id);
 });
 
 async function openWindow(): Promise<void> {

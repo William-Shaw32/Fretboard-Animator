@@ -470,6 +470,7 @@ h1, h2, p, dl, dd { margin: 0; }
 .context-menu-item:hover:not(:disabled), .context-menu-item:focus-visible { background: #333; outline: none; }
 .context-menu-item:disabled { color: #6b6b6b; }
 .context-menu-hint { color: var(--muted); font-size: 11px; }
+.context-menu-separator { height: 1px; margin: 5px 6px; background: #333; }
 .context-menu-item:disabled .context-menu-hint { color: #555; }
 
 /* The name field opened by double-clicking a section. It covers exactly the section; long text scrolls inside it. */
