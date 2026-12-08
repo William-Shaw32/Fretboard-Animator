@@ -8,7 +8,7 @@ Fretboard Animator is an offline Electron and TypeScript player for guitar and b
 2. Convert the evidence into versioned animation JSON. The research tools compare the candidate animation with the evidence table, and the parser validates its structure. A reviewer still needs to resolve uncertain source readings.
 3. Save the passage in the local SQLite library and preview it in the desktop player. Switch between the full neck and a fitted view, follow section boundaries, adjust tempo and practice with the metronome.
 
-Source research happens in the agent session. The desktop player works offline. See the [research guide](docs/research-guide.md), [v3 JSON specification](docs/json-specification-v3.md) and [local library guide](docs/local-animation-database-guide.md).
+Source research happens in the agent session. The desktop player works offline. See the [research guide](docs/research-guide.md), [v3 JSON specification](docs/json-specification/json-specification-v3.md) and [local library guide](docs/local-animation-database-guide.md).
 
 ## Run and test
 
