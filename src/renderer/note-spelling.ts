@@ -1,0 +1,153 @@
+import { keyMarkerAt, type KeyMode, type Passage, type TimedNote } from "./score.js";
+
+const letters = "CDEFGAB";
+const naturalPitches = [0, 2, 4, 5, 7, 9, 11];
+const mixolydian = [0, 2, 4, 5, 7, 9, 10];
+const scaleSteps: Record<KeyMode, readonly number[]> = {
+  major: [0, 2, 4, 5, 7, 9, 11],
+  minor: [0, 2, 3, 5, 7, 8, 10],
+  dorian: [0, 2, 3, 5, 7, 9, 10],
+  phrygian: [0, 1, 3, 5, 7, 8, 10],
+  lydian: [0, 2, 4, 6, 7, 9, 11],
+  mixolydian,
+  locrian: [0, 1, 3, 5, 6, 8, 10],
+  "phrygian dominant": [0, 1, 4, 5, 7, 8, 10],
+  "harmonic minor": [0, 2, 3, 5, 7, 8, 11],
+  "melodic minor": [0, 2, 3, 5, 7, 9, 11],
+  blues: mixolydian, // The score uses this label for major or dominant blues.
+};
+
+/** Pitch class of a tonic or tuning name, with up to one sharp or flat. */
+export function pitchClassOf(name: string): number {
+  const natural = naturalPitches[letters.indexOf(name[0])];
+  const accidental = name[1] === "♯" ? 1 : name[1] === "♭" ? -1 : 0;
+  return (natural + accidental + 12) % 12;
+}
+
+function pitchOnLetter(pitch: number, letter: number): string {
+  // Use the shortest distance from this letter's natural pitch, including across C.
+  const alteration = (pitch - naturalPitches[letter] + 18) % 12 - 6;
+  const accidental = alteration < 0 ? "♭".repeat(-alteration) : "♯".repeat(alteration);
+  return letters[letter] + accidental;
+}
+
+/** Spells the notes supported by the key alone. Other pitch classes are left for melodic context. */
+function keySpellings(tonic: string | null, mode?: KeyMode): readonly (string | undefined)[] {
+  const names = Array<string | undefined>(12).fill(undefined);
+  if (tonic === null) return names;
+
+  const root = pitchClassOf(tonic);
+  const firstLetter = letters.indexOf(tonic[0]);
+  const spellDegree = (step: number, degree: number): void => {
+    const pitch = (root + step) % 12;
+    const letter = (firstLetter + degree) % letters.length;
+    names[pitch] = pitchOnLetter(pitch, letter);
+  };
+  if (mode) {
+    scaleSteps[mode].forEach(spellDegree);
+    if (mode === "blues") {
+      spellDegree(3, 2);
+      spellDegree(6, 4);
+    }
+  } else {
+    // The major and minor scales share these degrees. Either third can color the same tonic.
+    spellDegree(0, 0);
+    spellDegree(2, 1);
+    spellDegree(3, 2);
+    spellDegree(4, 2);
+    spellDegree(5, 3);
+    spellDegree(7, 4);
+  }
+  return names;
+}
+
+type KeyMarker = Passage["keys"][number];
+
+interface PitchRun {
+  midi: number;
+  key: KeyMarker | undefined;
+  first: number;
+  last: number;
+}
+
+function joinsPhrase(before: TimedNote, after: TimedNote): boolean {
+  // A short articulation gap need not break a line. Longer rests end the local comparison.
+  const gap = after.start - before.end;
+  return gap <= Math.min(before.end - before.start, after.end - after.start) + 1e-9;
+}
+
+/** Uses the active key and spells clear chromatic passing notes by the direction of the line. */
+export function createNoteSpeller(passage: Passage): (note: TimedNote, key?: KeyMarker) => string {
+  const { notes, tuning } = passage;
+  const spellings = new Map(passage.keys.map(key => [key, keySpellings(key.tonic, key.mode)]));
+  const passingNames = new Map<TimedNote, { key: KeyMarker; name: string }>();
+  const runs: PitchRun[] = [];
+  notes.forEach((note, index) => {
+    const midi = tuning[note.string].midi + note.fret;
+    const key = keyMarkerAt(passage, note.start);
+    const last = runs[runs.length - 1];
+    if (last && last.midi === midi && last.key === key && joinsPhrase(notes[last.last], note)) last.last = index;
+    else runs.push({ midi, key, first: index, last: index });
+  });
+
+  const connected = (before: PitchRun, after: PitchRun): boolean => joinsPhrase(notes[before.last], notes[after.first]);
+  const passingLetter = (index: number): number | undefined => {
+    const run = runs[index];
+    let previous = runs[index - 1];
+    let next = runs[index + 1];
+    if (!next || !connected(run, next)) return undefined;
+    const beforePrevious = runs[index - 2];
+    const afterNext = runs[index + 2];
+    // A pedal in a different register can sound between each note of the moving line.
+    if (previous.midi === next.midi && Math.abs(previous.midi - run.midi) >= 5 &&
+        beforePrevious && afterNext && connected(beforePrevious, previous) && connected(next, afterNext)) {
+      previous = beforePrevious;
+      next = afterNext;
+    }
+    const direction = run.midi - previous.midi;
+    if (Math.abs(direction) !== 1) return undefined;
+    // A single leap in the opposite direction can also interrupt the resolution of a passing note.
+    if (next === runs[index + 1] && afterNext && (next.midi - run.midi) * direction <= -5 && connected(next, afterNext)) {
+      next = afterNext;
+    }
+    if (next.midi - run.midi !== direction) return undefined;
+
+    const previousName = (previous.key && spellings.get(previous.key)?.[previous.midi % 12]) ?? notes[previous.last].pitch;
+    return letters.indexOf(previousName[0]);
+  };
+
+  for (let index = 1; index < runs.length; index++) {
+    const run = runs[index];
+    const { key, midi, first, last } = run;
+    if (!key?.tonic) continue;
+    const pitch = midi % 12;
+    const root = pitchClassOf(key.tonic);
+    // The blues tritone can be a raised fourth in motion or a lowered fifth in its own right.
+    const blueFifth = key.mode === "blues" && (pitch - root + 12) % 12 === 6;
+    if (spellings.get(key)?.[pitch] && !blueFifth) continue;
+
+    const previous = runs[index - 1];
+    if (!connected(previous, run)) continue;
+    const next = runs[index + 1];
+    // A rising approach to the tonic can start with a leap or end at the clip boundary.
+    const leadsToTonic = (pitch + 1) % 12 === root && (next
+      ? previous.midi < midi && next.midi === midi + 1 && connected(run, next)
+      : previous.midi === midi - 1 && notes[last].end === passage.duration);
+    const letter = leadsToTonic ? (letters.indexOf(key.tonic[0]) + 6) % letters.length : passingLetter(index);
+    if (letter === undefined) continue;
+
+    const name = pitchOnLetter(pitch, letter);
+    if (name.length > 2 && !blueFifth && !leadsToTonic) continue;
+    for (let member = first; member <= last; member++) passingNames.set(notes[member], { key, name });
+  }
+
+  return (note, key) => {
+    if (note.pitch.length === 1) return note.pitch;
+    const pitch = (tuning[note.string].midi + note.fret) % 12;
+    const fromKey = key && spellings.get(key)?.[pitch];
+    const passing = passingNames.get(note);
+    const name = passing && passing.key === key ? passing.name : (fromKey ?? note.pitch);
+    // The default MIDI name needs at most one accidental.
+    return name.length > 2 ? note.pitch : name;
+  };
+}

@@ -18,6 +18,24 @@ Add an entry whenever the user finds an error in a saved animation, or whenever 
 
 ---
 
+## 2026-12-08: What Is and What Should Never Be, tonal centers (Codex)
+
+**What was asked:** Research the tonal centers of the full *Led Zeppelin II* studio bass animation and show where they change during playback.
+
+**What went wrong:** The saved animation showed E major from start to finish. The user heard the chorus riff move up a whole step.
+
+**Root cause:** The original review used the published whole-song key for the entire animation. It noticed the A-centered riff but missed that the band restates the same figure around B for two bars in each pass, including during the guitar solo. The original-key edition established the song's overall key and left the local changes to be checked against the arrangement.
+
+**Fix:** Read the guitar score at each heavy entry and aligned its repeated riff with the archived bass measures. The chorus chord chart corroborated the A-to-B move. After the user's listening review, the saved animation shows A Mixolydian at bars 10, 27, 44, and 61 and B Mixolydian at bars 14, 31, 48, and 65. The key markers were checked and read back after saving. [Guitar score](https://guitaralliance.net/ROMTOP100/songs/what_is_and_what_should_never_be/led_zeppelin-what_is_and_what_s.pdf) · [Chorus chord chart](https://www.khmerchords.com/en/led-zeppelin/what-is-and-what-should-never-be)
+
+On the user's listening pass, the F♯ arrival still pulled toward B, and the move to A pointed back to E. The agreed markers carry B Mixolydian through the F♯ arrival and show E (blues) from the A downbeat at bars 17, 34, 51, and 68 through the held E. That pass labeled Solo A as E major from the slide pickup in bar 36. The outro uses the plain E center from bar 70. Its bass figure repeatedly leads from D natural into E and uses both G natural and G♯ across the fade.
+
+The user then questioned the E-major verse labels. The earlier reading gave too much weight to a piano/vocal edition's overall key. The verse vamp starts and ends on A13 around E9, and Alfred's studio guitar/vocal transcription lists A major. At the user's request, the three sung verses were changed to A major at bars 1, 19, and 53. The evidence check passed, and the library readback confirmed that only those three markers changed. [John Paul Jones on the verse harmony](https://www.guitarworld.com/artists/bassists/john-paul-jones-led-zeppelin-on-leaving-space) · [Alfred guitar/vocal transcription](https://www.musicnotes.com/sheetmusic/led-zeppelin/what-is-and-what-should-never-be/MN0038007)
+
+The user also pointed out the same verse harmony under the quiet guitar solo. The A13–E9 vamp returns at bar 37, where Page lands on C♯ over A13. The first correction put the marker on that downbeat. The user wanted A major from the Solo A entrance, so the marker now starts with the section at the slide pickup, halfway through beat 1 of bar 36. The evidence check and library readback confirmed the exact alignment. [Guitar score, p. 3](https://guitaralliance.net/ROMTOP100/songs/what_is_and_what_should_never_be/led_zeppelin-what_is_and_what_s.pdf#page=3)
+
+**Rule:** Follow the [key research procedure](research-guide.md#research-the-key-or-tonal-center). When a riff recurs at a new pitch, compare the parts over the entire phrase. Place a marker at the first sustained new center and check the point where the harmony returns.
+
 ## 2026-12-03: The Lemon Song, first bridge chorus (Codex)
 
 **What was asked:** John Paul Jones' bass from the start of the bridge through one full 12-bar progression on `Led Zeppelin II`, approximately 2:58–3:31 on Spotify.

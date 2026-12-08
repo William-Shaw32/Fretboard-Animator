@@ -1,14 +1,12 @@
+import { pitchClassOf } from "./note-spelling.js";
 import { keyLabel, pitchNames, type Passage } from "./score.js";
 
 // How far the player can retune. Further than this, strings are too slack or too tight to play.
 export const maxTuningShift = 6;
 
-const letterPitch: Readonly<Record<string, number>> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
-
 /** Moves a note name such as "E♭" or "F♯" by semitones, spelled as the fretboard spells notes. */
 export function shiftPitchName(name: string, semitones: number): string {
-  const accidental = name.endsWith("♯") ? 1 : name.endsWith("♭") ? -1 : 0;
-  const pitch = letterPitch[name.charAt(0)] + accidental + semitones;
+  const pitch = pitchClassOf(name) + semitones;
   return pitchNames[((pitch % 12) + 12) % 12];
 }
 

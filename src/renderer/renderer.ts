@@ -1,13 +1,14 @@
 import { canClickEveryOtherBeat, metronomeClicks, PassagePlayer, type MetronomeClick, type MetronomeSettings } from "./audio.js";
 import { openContextMenu, type MenuItem } from "./context-menu.js";
 import { EditHistory, type HistoryStep } from "./edit-history.js";
-import { FretboardView, type FretboardMode } from "./fretboard.js";
+import { FretboardView, type FretboardMode, type FretboardNote } from "./fretboard.js";
 import { animationKey } from "./library-tree.js";
 import { mountLibrary, type TempoEdit } from "./library-view.js";
 import {
   loadMetronomeSettings, maxAccentEvery, readClickAccent, readClickSpacing, saveMetronomeSettings,
 } from "./metronome-settings.js";
-import { keyAt, noteAt, readPassageJson, type Passage, type TimedNote } from "./score.js";
+import { createNoteSpeller } from "./note-spelling.js";
+import { keyMarkerAt, noteAt, readPassageJson, type Passage, type TimedNote } from "./score.js";
 import { mountSectionStrip, type SectionStrip } from "./section-strip.js";
 import { formatBpm, mountTempoField } from "./tempo-field.js";
 import { describeTick, meterLabel, mountTimeline, type Timeline } from "./timeline.js";
@@ -282,6 +283,7 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
   const limits = shiftLimits(recorded);
   const shift = Math.max(limits[0], Math.min(limits[1], loadTuningShift(identity)));
   const passage = shiftPassage(recorded, shift);
+  const spellNote = createNoteSpeller(passage);
   const canvas = required<HTMLCanvasElement>("fretboard");
   const playButton = required<HTMLButtonElement>("play-button");
   const startButton = required<HTMLButtonElement>("start-button");
@@ -384,9 +386,9 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
   let frameId = 0;
   let starting = false;
   let shownNote: TimedNote | undefined;
+  let fretboardNote: FretboardNote | undefined;
   let shownBar = "";
   let shownTime = "";
-  let shownAttack = 0;
   let shownBeat = -1;
   let shownDownbeat = false;
   let strip: SectionStrip | undefined;
@@ -426,20 +428,22 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
     // Older formats don't record the written time signature.
     const meter = meterLabel(measure) || "—";
     if (meterReadout.textContent !== meter) meterReadout.textContent = meter;
-    const key = keyAt(passage, position) ?? "—";
-    if (keyReadout.textContent !== key) keyReadout.textContent = key;
+    const key = keyMarkerAt(passage, position);
+    const keyText = key?.label ?? "—";
+    if (keyReadout.textContent !== keyText) keyReadout.textContent = keyText;
     const detail = [instrument, tempoUnit].filter(Boolean).join(" · ");
     if (pieceDetail.textContent !== detail) pieceDetail.textContent = detail;
     strip?.update(position);
     const note = noteAt(passage, position);
+    const pitch = note && spellNote(note, key);
     const attack = note && player.playing && !reduceMotion.matches
       ? Math.max(0, 1 - (position - note.start) / 0.105)
       : 0;
-    if (shownNote !== note || shownAttack !== attack) {
-      view.setNote(note, attack);
+    if (shownNote !== note || fretboardNote?.pitch !== pitch) {
+      fretboardNote = note && { string: note.string, fret: note.fret, pitch: pitch ?? note.pitch };
       shownNote = note;
-      shownAttack = attack;
     }
+    view.setNote(fretboardNote, attack);
     // The light pulses on each click while playing, and stays lit while paused or with reduced motion.
     let beatLevel = metronomeOn ? 1 : 0;
     let downbeat = false;

@@ -321,8 +321,8 @@ export function readPassage(input: unknown): Passage {
     beatsPerBar, ticksPerBeat, bars: measures, barDuration, duration, timing, notes, sections, keys };
 }
 
-/** Returns the researched label in force at the playhead, including when playback stops at the end. */
-export function keyAt(passage: Passage, position: number): string | undefined {
+/** Returns the key marker in force at the playhead, including a marker that clears the key. */
+export function keyMarkerAt(passage: Passage, position: number): KeyMarker | undefined {
   const { keys } = passage;
   let start = 0;
   let end = keys.length;
@@ -331,7 +331,12 @@ export function keyAt(passage: Passage, position: number): string | undefined {
     if (keys[index].startSeconds <= position) start = index + 1;
     else end = index;
   }
-  return keys[start - 1]?.label ?? undefined;
+  return keys[start - 1];
+}
+
+/** Returns the researched label in force at the playhead, including when playback stops at the end. */
+export function keyAt(passage: Passage, position: number): string | undefined {
+  return keyMarkerAt(passage, position)?.label ?? undefined;
 }
 
 export function noteAt(passage: Passage, position: number): TimedNote | undefined {
