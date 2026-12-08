@@ -22,3 +22,5 @@ npm.cmd start
 ```
 
 The VS Code build task (Ctrl+Shift+B) also launches the app. Run `npm.cmd test` to build both TypeScript targets and execute the Node test suite. A fresh local library starts empty.
+
+To try the screenshot’s original study, build the project, then run `Get-Content -Raw examples/lantern-steps-v1.json | npm.cmd run --silent library:save` in PowerShell. Select **Lantern Steps** in the player’s library.
