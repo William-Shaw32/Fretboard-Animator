@@ -155,7 +155,7 @@ const intervalLetters = [0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6];
 const accidentals = (name: string): number => name.length - 1;
 
 /** Both names of a pitch class with one sharp or flat, or the natural name alone. */
-function spellingsOf(pitch: number): string[] {
+export function spellingsOf(pitch: number): string[] {
   const names: string[] = [];
   naturalPitches.forEach((natural, letter) => {
     const name = pitchOnLetter(pitch, letter);
@@ -189,7 +189,7 @@ export function spellTuning<T extends { name: string; midi: number }>(tuning: re
 }
 
 /** Accidentals in the scale of a key, counting a double sharp or flat as two. */
-function keyAccidentals(tonic: string, mode?: KeyMode): number {
+export function keyAccidentals(tonic: string, mode?: KeyMode): number {
   const root = pitchClassOf(tonic);
   const first = letters.indexOf(tonic[0]);
   return (mode ? scaleSteps[mode] : scaleSteps.major)
@@ -206,4 +206,22 @@ export function spellTonic(pitch: number, mode: KeyMode | undefined, usual: stri
     const difference = keyAccidentals(name, mode) - keyAccidentals(best, mode);
     return difference < 0 ? name : best;
   }, names.includes(usual) ? usual : names[0]);
+}
+
+/**
+ * How hard a name is to read: 0 for a natural, 1 for a sharp or flat, 2 for E♯, B♯, F♭, or C♭, and 3 for a
+ * double sharp or flat.
+ */
+export function spellingEffort(name: string): number {
+  if (name.length === 1) return 0;
+  if (name.length > 2) return 3;
+  return ["E♯", "B♯", "F♭", "C♭"].includes(name) ? 2 : 1;
+}
+
+/** How hard a key's scale is to read, by `spellingEffort`, so E♯ or C♭ in the scale counts against it. */
+export function keySignatureEffort(tonic: string, mode?: KeyMode): number {
+  const root = pitchClassOf(tonic);
+  const first = letters.indexOf(tonic[0]);
+  return (mode ? scaleSteps[mode] : scaleSteps.major)
+    .reduce((sum, step, degree) => sum + spellingEffort(pitchOnLetter((root + step) % 12, (first + degree) % 7)), 0);
 }

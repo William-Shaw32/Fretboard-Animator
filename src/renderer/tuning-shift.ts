@@ -1,5 +1,7 @@
-import { pitchClassOf, spellTonic, spellTuning } from "./note-spelling.js";
-import { keyLabel, pitchNames, type KeyMode, type Passage } from "./score.js";
+import {
+  createNoteSpeller, keySignatureEffort, pitchClassOf, spellingEffort, spellingsOf, spellTonic, spellTuning,
+} from "./note-spelling.js";
+import { keyLabel, keyMarkerAt, pitchNames, type KeyMode, type Passage } from "./score.js";
 
 // How far the player can retune. Further than this, strings are too slack or too tight to play.
 export const maxTuningShift = 6;
@@ -35,7 +37,43 @@ export function shiftPassage(passage: Passage, semitones: number): Passage {
     const tonic = shiftPitchName(key.tonic, semitones, key.mode);
     return { ...key, tonic, label: keyLabel(tonic, key.mode) };
   });
-  return { ...passage, tuning, notes, keys };
+  const shifted = { ...passage, tuning, notes, keys };
+  keys.forEach((key, index) => { keys[index] = easierKey(shifted, index); });
+  return shifted;
+}
+
+/**
+ * A tonic with two names, such as C♯ or D♭, can tie on its key signature: C♯ and D♭ Mixolydian both have six. The
+ * tie is broken by the notes played in that key, spelled each way, so the fretboard reads as plainly as it can:
+ * F, G, and C in D♭ rather than E♯, F𝄪, and B♯ in C♯. Otherwise the key with fewer sharps or flats stays.
+ */
+function easierKey(passage: Passage, index: number): Passage["keys"][number] {
+  const key = passage.keys[index];
+  if (key.tonic === null) return key;
+  const names = spellingsOf(pitchClassOf(key.tonic));
+  if (names.length < 2) return key;
+  const effort = (tonic: string): [number, number] => {
+    const candidate = { ...key, tonic, label: keyLabel(tonic, key.mode) };
+    const keys = passage.keys.map((other, at) => (at === index ? candidate : other));
+    const variant = { ...passage, keys };
+    const spell = createNoteSpeller(variant);
+    let notes = 0;
+    for (const note of variant.notes) {
+      if (keyMarkerAt(variant, note.start) === candidate) notes += spellingEffort(spell(note, candidate));
+    }
+    return [notes, keySignatureEffort(tonic, key.mode)];
+  };
+  let best = key;
+  let bestEffort = effort(key.tonic);
+  for (const tonic of names) {
+    if (tonic === key.tonic) continue;
+    const tried = effort(tonic);
+    if (tried[0] < bestEffort[0] || (tried[0] === bestEffort[0] && tried[1] < bestEffort[1])) {
+      best = { ...key, tonic, label: keyLabel(tonic, key.mode) };
+      bestEffort = tried;
+    }
+  }
+  return best;
 }
 
 /** The lowest and highest shifts the passage allows: at most six semitones, within the Parser's pitch range. */

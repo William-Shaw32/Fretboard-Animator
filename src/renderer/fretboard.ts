@@ -260,6 +260,11 @@ function drawFurniture(
   context.lineWidth = 1;
 }
 
+/** A double sharp or flat as its single symbol, 𝄪 or 𝄫, so it fits the badge like any other accidental. */
+function badgeName(pitch: string): string {
+  return pitch.replace("♯♯", "𝄪").replace("♭♭", "𝄫");
+}
+
 function labelX(layout: Layout): number {
   return layout.left * 0.41;
 }
@@ -342,7 +347,7 @@ function drawOpenNote(
   context.textAlign = "center";
   context.textBaseline = "middle";
   context.font = `750 10px ${figures}`;
-  context.fillText(note.pitch, x, y + 0.4, radius * 1.68);
+  context.fillText(badgeName(note.pitch), x, y + 0.4, radius * 1.68);
   context.lineWidth = 1;
 }
 
@@ -395,7 +400,7 @@ function drawNote(
   context.textAlign = "center";
   context.textBaseline = "middle";
   context.font = `750 ${radius > 13 ? 11 : 9}px ${figures}`;
-  context.fillText(note.pitch, x, y + 0.4, radius * 1.68);
+  context.fillText(badgeName(note.pitch), x, y + 0.4, radius * 1.68);
 }
 
 export class FretboardView {

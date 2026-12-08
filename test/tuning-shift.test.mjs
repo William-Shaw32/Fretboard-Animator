@@ -5,7 +5,7 @@ import { readPassageJson } from "../dist/renderer/score.js";
 import {
   describeShift, shiftLimits, shiftPassage, shiftPitchName, tuningNames,
 } from "../dist/renderer/tuning-shift.js";
-import { spellTuning } from "../dist/renderer/note-spelling.js";
+import { spellingEffort, spellTuning } from "../dist/renderer/note-spelling.js";
 
 const example = readFileSync(new URL("../docs/json-specification/json-specification-v3.md", import.meta.url), "utf8")
   .match(/```json\r?\n([\s\S]*?)\r?\n```/)[1];
@@ -96,4 +96,24 @@ test("a shifted key is spelled with the fewest sharps or flats for its mode", ()
   // A tie, as with C♯ or D♭ Mixolydian (six sharps or six flats), keeps the fretboard's usual name.
   assert.equal(shiftPassage(halfStepDown(), -2).keys[0].label, "C♯ (blues)");
   assert.equal(shiftPassage(halfStepDown(), -1).keys[0].label, "D (blues)");
+});
+
+test("a shifted tonic with two names tied on its key signature takes the one its notes read more plainly in", () => {
+  // E♭ blues with its third, G, on every downbeat. Two semitones down, C♯ blues would spell that third E♯.
+  const score = JSON.parse(example);
+  const low = score.tuning.length - 1;
+  score.tuning = score.tuning.map(({ midi }) => {
+    const names = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
+    return { name: names[(midi - 1) % 12], midi: midi - 1 };
+  });
+  score.bars = score.bars.map(() => [[0, 1, low, 4]]);
+  score.keys = [{ startTick: 0, tonic: "E♭", mode: "blues" }];
+  delete score.sections;
+  const recorded = readPassageJson(JSON.stringify(score));
+  assert.equal(recorded.notes[0].pitch, "G");
+  assert.equal(shiftPassage(recorded, -2).keys[0].label, "D♭ (blues)");
+});
+
+test("spelling effort ranks plain names first", () => {
+  assert.deepEqual(["E", "F♯", "E♯", "C♭", "F♯♯", "B♭♭"].map(spellingEffort), [0, 1, 2, 2, 3, 3]);
 });
