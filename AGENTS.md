@@ -42,7 +42,7 @@ The user studies these animations to learn how great players play, so every note
 - Before researching any song or passage, read the whole Research Guide and the [Research Error Log](docs/research-error-log.md).
 - Keep referring back to the guide throughout the research. Before starting each step of its quick procedure, reread that step's section. Don't work from memory of the guide.
 - Before saving, go through the guide's rules for every animation again, one by one, and confirm each is met.
-- Don't ask the user to review sheet music, tabs, or candidate readings. Resolve conflicts with your best judgment and disclose each judgment call in the report. Save when the user asks for an animation or a correction.
+- Don't ask the user to review sheet music, tabs, or candidate readings. Resolve conflicts with your best judgment and disclose each judgment call in the report. The one exception is a key choice that stays materially ambiguous after cross-checking: ask how the user hears that passage, as the Research Guide's [key procedure](docs/research-guide.md#research-the-key-or-tonal-center) describes, and keep working on the rest meanwhile. Save when the user asks for an animation or a correction.
 - When the user finds a research error, add it to the log.
 
 ## Animation requests in chat
