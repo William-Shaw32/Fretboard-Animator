@@ -2,6 +2,8 @@
 
 Fretboard Animator is an offline Electron and TypeScript player for guitar and bass passages. Select an animation from the local library to see where each note falls on the neck and hear it in time. The fretboard highlights and synthesized audio follow the same playback clock.
 
+![The local player highlights F-sharp on the bass fretboard while the original four-bar study Lantern Steps plays at 120 BPM.](docs/images/lantern-steps.png)
+
 ## From score evidence to playback
 
 1. Use the included agent workflow with ChatGPT/Codex to search for and compare available scores and tablature. The agent records source evidence and reconciles differences in rhythm, pitch and fingering.
