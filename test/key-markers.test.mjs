@@ -70,13 +70,13 @@ test("scale pitches use their own letters in sharp keys, flat keys, and modes", 
   assert.deepEqual(scaleNames(null, undefined, [8]), ["A♭"]);
 });
 
-test("the fretboard prefers natural labels and simplifies other double accidentals", () => {
-  assert.deepEqual(scaleNames("F♯", "major", [5]), ["F"]); // E sharp
-  assert.deepEqual(scaleNames("C♯", "major", [0]), ["C"]); // B sharp
-  assert.deepEqual(scaleNames("C♭", "major", [11, 4]), ["B", "E"]); // C flat and F flat
-  assert.deepEqual(scaleNames("G♯", "major", [7]), ["G"]); // F double sharp
-  assert.deepEqual(scaleNames("B♯", "lydian", [6]), ["F♯"]); // E double sharp
-  assert.deepEqual(scaleNames("F♭", "locrian", [10]), ["B♭"]); // C double flat
+test("the fretboard keeps contextual single and double accidentals", () => {
+  assert.deepEqual(scaleNames("F♯", "major", [5]), ["E♯"]);
+  assert.deepEqual(scaleNames("C♯", "major", [0]), ["B♯"]);
+  assert.deepEqual(scaleNames("C♭", "major", [11, 4]), ["C♭", "F♭"]);
+  assert.deepEqual(scaleNames("G♯", "major", [7]), ["F♯♯"]);
+  assert.deepEqual(scaleNames("B♯", "lydian", [6]), ["E♯♯"]);
+  assert.deepEqual(scaleNames("F♭", "locrian", [10]), ["C♭♭"]);
 });
 
 test("a key change can respell a held pitch at the playhead", () => {
@@ -103,7 +103,7 @@ test("a key change can respell a held pitch at the playhead", () => {
 
 test("a tonal center spells both thirds even when no mode is given", () => {
   assert.deepEqual(scaleNames("E", undefined, [2, 4, 7, 8, 9]), ["D", "E", "G", "G♯", "A"]);
-  assert.deepEqual(scaleNames("A♭", undefined, [8, 11, 0]), ["A♭", "B", "C"]);
+  assert.deepEqual(scaleNames("A♭", undefined, [8, 11, 0]), ["A♭", "C♭", "C"]);
 });
 
 test("connected passing notes follow the line while known key spellings take precedence", () => {
@@ -126,9 +126,9 @@ test("blues spelling follows repeated passing tones and lines between pedal note
   const eFlat = [{ startTick: 0, tonic: "E♭", mode: "blues" }];
   const b = [{ startTick: 0, tonic: "B", mode: "blues" }];
   assert.deepEqual(spelledLine([44, 45, 45, 45, 46], eFlat), ["A♭", "A", "A", "A", "B♭"]);
-  assert.deepEqual(spelledLine([46, 45, 45, 44], eFlat), ["B♭", "A", "A", "A♭"]);
-  assert.deepEqual(spelledLine([48, 39, 47, 39, 46], eFlat), ["C", "E♭", "B", "E♭", "B♭"]);
-  assert.deepEqual(spelledLine([40, 41, 42], b, 2), ["E", "F", "F♯"]);
+  assert.deepEqual(spelledLine([46, 45, 45, 44], eFlat), ["B♭", "B♭♭", "B♭♭", "A♭"]);
+  assert.deepEqual(spelledLine([48, 39, 47, 39, 46], eFlat), ["C", "E♭", "C♭", "E♭", "B♭"]);
+  assert.deepEqual(spelledLine([40, 41, 42], b, 2), ["E", "E♯", "F♯"]);
   assert.deepEqual(spelledLine([42, 41, 40], b), ["F♯", "F", "E"]);
   assert.deepEqual(spelledLine([40, 41], b), ["E", "F"]);
 });

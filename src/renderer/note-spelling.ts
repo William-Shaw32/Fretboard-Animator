@@ -142,13 +142,10 @@ export function createNoteSpeller(passage: Passage): (note: TimedNote, key?: Key
   }
 
   return (note, key) => {
-    if (note.pitch.length === 1) return note.pitch;
     const pitch = (tuning[note.string].midi + note.fret) % 12;
     const fromKey = key && spellings.get(key)?.[pitch];
     const passing = passingNames.get(note);
-    const name = passing && passing.key === key ? passing.name : (fromKey ?? note.pitch);
-    // The default MIDI name needs at most one accidental.
-    return name.length > 2 ? note.pitch : name;
+    return passing && passing.key === key ? passing.name : (fromKey ?? note.pitch);
   };
 }
 
