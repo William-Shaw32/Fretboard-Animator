@@ -7,7 +7,7 @@ import { mountLibrary, type TempoEdit } from "./library-view.js";
 import {
   loadMetronomeSettings, maxAccentEvery, readClickAccent, readClickSpacing, saveMetronomeSettings,
 } from "./metronome-settings.js";
-import { createNoteSpeller } from "./note-spelling.js";
+import { createNoteSpeller, spellTuning } from "./note-spelling.js";
 import { keyMarkerAt, noteAt, readPassageJson, type Passage, type TimedNote } from "./score.js";
 import { mountSectionStrip, type SectionStrip } from "./section-strip.js";
 import { formatBpm, mountTempoField } from "./tempo-field.js";
@@ -53,9 +53,9 @@ function showInstrument(instrument: string): void {
   updateText("board-title", `${name.charAt(0).toUpperCase()}${name.slice(1)} Fretboard`);
 }
 
-function showTuning(tuning: readonly { name: string }[], recorded?: string): void {
+function showTuning(tuning: readonly { name: string; midi: number }[], recorded?: string): void {
   const readout = required("tuning-readout");
-  readout.textContent = [...tuning].reverse().map(string => string.name).join(" · ");
+  readout.textContent = [...spellTuning(tuning)].reverse().map(string => string.name).join(" · ");
   readout.title = recorded ? `${readout.textContent} (recorded in ${recorded})` : readout.textContent;
 }
 
@@ -306,7 +306,8 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
   const { signal } = listeners;
   const usedFrets = passage.notes.map(note => note.fret);
   const view = new FretboardView(canvas, {
-    strings: passage.tuning,
+    // Named as players name tunings, all sharps or all flats, rather than in the score's fixed spelling.
+    strings: spellTuning(passage.tuning),
     // A passage that goes past the player's neck gets a longer neck for the whole animation,
     // with the extra frets faded, so the player sees from the start that their instrument is short.
     fretCount: Math.max(playerFretCount, ...usedFrets),

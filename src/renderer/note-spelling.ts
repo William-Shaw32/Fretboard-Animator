@@ -3,7 +3,7 @@ import { keyMarkerAt, type KeyMode, type Passage, type TimedNote } from "./score
 const letters = "CDEFGAB";
 const naturalPitches = [0, 2, 4, 5, 7, 9, 11];
 const mixolydian = [0, 2, 4, 5, 7, 9, 10];
-const scaleSteps: Record<KeyMode, readonly number[]> = {
+export const scaleSteps: Record<KeyMode, readonly number[]> = {
   major: [0, 2, 4, 5, 7, 9, 11],
   minor: [0, 2, 3, 5, 7, 8, 10],
   dorian: [0, 2, 3, 5, 7, 9, 10],
@@ -150,4 +150,63 @@ export function createNoteSpeller(passage: Passage): (note: TimedNote, key?: Key
     // The default MIDI name needs at most one accidental.
     return name.length > 2 ? note.pitch : name;
   };
+}
+
+// Letters spanned by each interval above a string's pitch. The tritone counts as an augmented fourth.
+const intervalLetters = [0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6];
+
+const accidentals = (name: string): number => name.length - 1;
+
+/** Both names of a pitch class with one sharp or flat, or the natural name alone. */
+function spellingsOf(pitch: number): string[] {
+  const names: string[] = [];
+  naturalPitches.forEach((natural, letter) => {
+    const name = pitchOnLetter(pitch, letter);
+    if (natural === pitch) names.push(name);
+    else if (name.length === 2 && name !== "E♯" && name !== "B♯" && name !== "F♭" && name !== "C♭") names.push(name);
+  });
+  return naturalPitches.includes(pitch) ? names.filter(name => name.length === 1) : names;
+}
+
+/**
+ * Names a tuning the way players do, all in sharps or all in flats, such as E♭ A♭ D♭ G♭ for a half step down or
+ * D A D F♯ for open D. Each string is spelled by its interval above the lowest string. Of the lowest string's
+ * names, the one giving fewer accidentals wins, and flats win a tie, as in E♭ standard. Spellings that would need
+ * E♯, B♯, F♭, C♭, or a double accidental aren't used. For display only: scores keep the Parser's spelling.
+ */
+export function spellTuning<T extends { name: string; midi: number }>(tuning: readonly T[]): T[] {
+  const lowest = tuning.reduce((low, string) => (string.midi < low.midi ? string : low));
+  let best: string[] | undefined;
+  for (const root of spellingsOf(lowest.midi % 12)) {
+    const rootLetter = letters.indexOf(root[0]);
+    const names = tuning.map(({ midi }) => {
+      const interval = (midi - lowest.midi) % 12;
+      return pitchOnLetter(midi % 12, (rootLetter + intervalLetters[interval]) % letters.length);
+    });
+    if (names.some(name => name.length > 2 || ["E♯", "B♯", "F♭", "C♭"].includes(name))) continue;
+    const count = names.reduce((sum, name) => sum + accidentals(name), 0);
+    const bestCount = best?.reduce((sum, name) => sum + accidentals(name), 0) ?? Infinity;
+    if (count < bestCount || (count === bestCount && root.endsWith("♭"))) best = names;
+  }
+  return tuning.map((string, index) => ({ ...string, name: best?.[index] ?? string.name }));
+}
+
+/** Accidentals in the scale of a key, counting a double sharp or flat as two. */
+function keyAccidentals(tonic: string, mode?: KeyMode): number {
+  const root = pitchClassOf(tonic);
+  const first = letters.indexOf(tonic[0]);
+  return (mode ? scaleSteps[mode] : scaleSteps.major)
+    .reduce((sum, step, degree) => sum + accidentals(pitchOnLetter((root + step) % 12, (first + degree) % 7)), 0);
+}
+
+/**
+ * Names a key's tonic for a pitch class: the spelling whose scale needs fewer sharps or flats, such as D♭ major
+ * rather than C♯ major, but C♯ minor rather than D♭ minor. A tie keeps the fretboard's usual name.
+ */
+export function spellTonic(pitch: number, mode: KeyMode | undefined, usual: string): string {
+  const names = spellingsOf(((pitch % 12) + 12) % 12);
+  return names.reduce((best, name) => {
+    const difference = keyAccidentals(name, mode) - keyAccidentals(best, mode);
+    return difference < 0 ? name : best;
+  }, names.includes(usual) ? usual : names[0]);
 }

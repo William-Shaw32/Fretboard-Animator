@@ -1,13 +1,16 @@
-import { pitchClassOf } from "./note-spelling.js";
-import { keyLabel, pitchNames, type Passage } from "./score.js";
+import { pitchClassOf, spellTonic, spellTuning } from "./note-spelling.js";
+import { keyLabel, pitchNames, type KeyMode, type Passage } from "./score.js";
 
 // How far the player can retune. Further than this, strings are too slack or too tight to play.
 export const maxTuningShift = 6;
 
-/** Moves a note name such as "E♭" or "F♯" by semitones, spelled as the fretboard spells notes. */
-export function shiftPitchName(name: string, semitones: number): string {
-  const pitch = pitchClassOf(name) + semitones;
-  return pitchNames[((pitch % 12) + 12) % 12];
+/**
+ * Moves a key's tonic such as "E♭" or "F♯" by semitones. It's spelled so the key needs the fewest sharps or flats
+ * for its mode: up a half step from C major is D♭ major, and from C minor is C♯ minor.
+ */
+export function shiftPitchName(name: string, semitones: number, mode?: KeyMode): string {
+  const pitch = (((pitchClassOf(name) + semitones) % 12) + 12) % 12;
+  return spellTonic(pitch, mode, pitchNames[pitch]);
 }
 
 /**
@@ -29,7 +32,7 @@ export function shiftPassage(passage: Passage, semitones: number): Passage {
   });
   const keys = passage.keys.map(key => {
     if (key.tonic === null) return key;
-    const tonic = shiftPitchName(key.tonic, semitones);
+    const tonic = shiftPitchName(key.tonic, semitones, key.mode);
     return { ...key, tonic, label: keyLabel(tonic, key.mode) };
   });
   return { ...passage, tuning, notes, keys };
@@ -51,9 +54,9 @@ export function describeShift(semitones: number): string {
   return `${semitones > 0 ? "+" : "−"}${size} semitone${size === 1 ? "" : "s"}`;
 }
 
-/** String names from the lowest string to the highest, as a player reads a tuning: "E A D G". */
-export function tuningNames(tuning: readonly { name: string }[]): string {
-  return [...tuning].reverse().map(string => string.name).join(" ");
+/** String names from the lowest string to the highest, as a player reads a tuning: "E♭ A♭ D♭ G♭". */
+export function tuningNames(tuning: readonly { name: string; midi: number }[]): string {
+  return [...spellTuning(tuning)].reverse().map(string => string.name).join(" ");
 }
 
 // The tuning the player chose for each animation this session. Like the metronome options, it's a playing

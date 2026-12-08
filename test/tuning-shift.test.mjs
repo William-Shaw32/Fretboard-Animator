@@ -5,6 +5,7 @@ import { readPassageJson } from "../dist/renderer/score.js";
 import {
   describeShift, shiftLimits, shiftPassage, shiftPitchName, tuningNames,
 } from "../dist/renderer/tuning-shift.js";
+import { spellTuning } from "../dist/renderer/note-spelling.js";
 
 const example = readFileSync(new URL("../docs/json-specification/json-specification-v3.md", import.meta.url), "utf8")
   .match(/```json\r?\n([\s\S]*?)\r?\n```/)[1];
@@ -69,4 +70,30 @@ test("note names, limits, and descriptions", () => {
   assert.equal(describeShift(0), "Recorded tuning");
   assert.equal(describeShift(1), "+1 semitone");
   assert.equal(describeShift(-2), "−2 semitones");
+});
+
+test("tunings are named all in sharps or all in flats, as players name them", () => {
+  const names = midis => spellTuning(midis.map(midi => ({ name: "", midi }))).map(({ name }) => name).join(" ");
+  // Listed from the highest string, as scores list them.
+  assert.equal(names([42, 37, 32, 27]), "G♭ D♭ A♭ E♭");
+  assert.equal(names([63, 58, 54, 49, 44, 39]), "E♭ B♭ G♭ D♭ A♭ E♭");
+  assert.equal(names([62, 57, 54, 50, 45, 38]), "D A F♯ D A D");
+  assert.equal(names([64, 59, 56, 52, 47, 40]), "E B G♯ E B E");
+  // Down a whole and a half step: C♯ F♯ B E G♯ C♯ needs no C♭ or F♭.
+  assert.equal(names([61, 56, 52, 47, 42, 37]), "C♯ G♯ E B F♯ C♯");
+  assert.equal(names([43, 38, 33, 28]), "G D A E");
+  assert.equal(tuningNames(halfStepDown().tuning), "E♭ A♭ D♭ G♭");
+});
+
+test("a shifted key is spelled with the fewest sharps or flats for its mode", () => {
+  assert.equal(shiftPitchName("C", 1, "major"), "D♭");
+  assert.equal(shiftPitchName("C", 1, "minor"), "C♯");
+  assert.equal(shiftPitchName("E", -1, "blues"), "E♭");
+  assert.equal(shiftPitchName("G", 1, "minor"), "G♯");
+  assert.equal(shiftPitchName("G", 1, "major"), "A♭");
+  assert.equal(shiftPitchName("E", 2, "major"), "F♯");
+  assert.equal(shiftPitchName("E", -3, "dorian"), "C♯");
+  // A tie, as with C♯ or D♭ Mixolydian (six sharps or six flats), keeps the fretboard's usual name.
+  assert.equal(shiftPassage(halfStepDown(), -2).keys[0].label, "C♯ (blues)");
+  assert.equal(shiftPassage(halfStepDown(), -1).keys[0].label, "D (blues)");
 });
