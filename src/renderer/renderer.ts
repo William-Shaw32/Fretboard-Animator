@@ -4,6 +4,8 @@ import { EditHistory, type HistoryStep } from "./edit-history.js";
 import { FretboardView, type FretboardMode, type FretboardNote } from "./fretboard.js";
 import { animationKey } from "./library-tree.js";
 import { mountLibrary, type TempoEdit } from "./library-view.js";
+import { mountLoopBand } from "./loop-band.js";
+import { describeLoop, gridUnitAt, loadLoop, saveLoop, sectionsRange, type LoopRange } from "./loop-range.js";
 import {
   loadMetronomeSettings, maxAccentEvery, readClickAccent, readClickSpacing, saveMetronomeSettings,
 } from "./metronome-settings.js";
@@ -356,6 +358,15 @@ function mountEmpty(): () => void {
   const tempoInput = required<HTMLInputElement>("tempo-field");
   const status = required("transport-status");
   const listeners = new AbortController();
+  // A loop belongs to an animation, so it waits until one is open.
+  const loopButton = required<HTMLButtonElement>("loop-button");
+  loopButton.disabled = true;
+  loopButton.setAttribute("aria-pressed", "false");
+  loopButton.title = "Loop (L)";
+  required("loop-band").setAttribute("aria-disabled", "true");
+  required("loop-band").removeAttribute("title");
+  required("loop-region").hidden = true;
+  required("loop-shade").hidden = true;
   tempoInput.value = "";
   tempoInput.disabled = true;
   const view = new FretboardView(canvas, { strings: emptyTuning, fretCount: playerFretCount, usedFrets: [], playerFrets: playerFretCount });
@@ -456,6 +467,7 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
   const fullButton = required<HTMLButtonElement>("full-button");
   const metronomeButton = required<HTMLButtonElement>("metronome-button");
   const tempoInput = required<HTMLInputElement>("tempo-field");
+  const loopButton = required<HTMLButtonElement>("loop-button");
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const listeners = new AbortController();
   const { signal } = listeners;
@@ -708,6 +720,97 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
     }
   }
 
+  // The loop the player set for this animation this session, kept in ticks so it stays on its bars and beats.
+  let loop: LoopRange | undefined;
+
+  /** Shows a loop, or none, and has the player repeat it while it's on. */
+  function applyLoop(next: LoopRange | undefined, message?: string): void {
+    loop = next;
+    saveLoop(identity, next);
+    player.setLoop(next?.enabled ? { start: timing.secondsAtTick(next.startTick), end: timing.secondsAtTick(next.endTick) } : undefined);
+    loopBand.show(next);
+    loopButton.setAttribute("aria-pressed", String(Boolean(next?.enabled)));
+    const where = next && describeLoop(passage, next.startTick, next.endTick);
+    loopButton.title = where ? `Loop (L): ${where}${next.enabled ? "" : ", off"}. Right-click for options.` : "Loop (L)";
+    loopButton.setAttribute("aria-label", where ? `Loop, ${where}` : "Loop");
+    if (message) announce(message);
+    updateTransport();
+    refresh();
+  }
+
+  /**
+   * With the loop on and the playhead outside it, moves the playhead to the loop's start: always for `always`,
+   * otherwise only when stopped, so Play plays the loop. Playing on outside it is left alone, as in a DAW.
+   */
+  function moveIntoLoop(always: boolean): void {
+    if (!loop?.enabled) return;
+    const start = timing.secondsAtTick(loop.startTick);
+    const position = player.position;
+    if (position >= start - 1e-9 && position < timing.secondsAtTick(loop.endTick)) return;
+    if (always || !player.playing) seek(start);
+  }
+
+  /** Sets a loop and turns it on. */
+  function setLoop([startTick, endTick]: readonly [number, number], label?: string, jump = false): void {
+    const where = describeLoop(passage, startTick, endTick);
+    applyLoop({ startTick, endTick, enabled: true }, `Looping ${label ? `${label}, ${where.toLowerCase()}` : where.toLowerCase()}.`);
+    moveIntoLoop(jump);
+  }
+
+  /** The section under a position, or -1 before the first one. */
+  function sectionAt(position: number): number {
+    let index = -1;
+    while (index + 1 < passage.sections.length && passage.sections[index + 1].startSeconds <= position + 1e-9) index++;
+    return index;
+  }
+
+  /** Loops the section under the playhead, or its bar if it isn't in a section. */
+  function loopCurrentSection(): void {
+    const index = sectionAt(player.position);
+    if (index >= 0) setLoop(sectionsRange(passage, index, index), passage.sections[index].label);
+    else setLoop(gridUnitAt(passage, timing.tickAtSeconds(player.position)));
+  }
+
+  /** The Loop button and the L key: turns the loop on or off, or loops the current section when there's none. */
+  function toggleLoop(): void {
+    if (!loop) {
+      loopCurrentSection();
+      return;
+    }
+    const enabled = !loop.enabled;
+    applyLoop({ ...loop, enabled }, enabled ? `Loop on, ${describeLoop(passage, loop.startTick, loop.endTick).toLowerCase()}.` : "Loop off.");
+    moveIntoLoop(false);
+  }
+
+  /** Loops a section, or widens the loop to take it in, moving the playhead there like a click on it would. */
+  function loopSection(index: number, extend: boolean): void {
+    const range = sectionsRange(passage, index, index);
+    if (extend && loop?.enabled) {
+      setLoop([Math.min(range[0], loop.startTick), Math.max(range[1], loop.endTick)], undefined, true);
+    } else setLoop(range, passage.sections[index].label, true);
+  }
+
+  function openLoopMenu(x: number, y: number, returnFocus?: HTMLElement): void {
+    const index = sectionAt(player.position);
+    openContextMenu({
+      label: "Loop options",
+      items: [
+        { text: loop?.enabled ? "Turn loop off" : "Turn loop on", hint: "L", enabled: Boolean(loop), run: toggleLoop },
+        {
+          text: "Loop the current section",
+          hint: index >= 0 ? passage.sections[index].label : "",
+          enabled: index >= 0,
+          run: loopCurrentSection,
+        },
+        { text: "Clear loop", enabled: Boolean(loop), separated: true, run: () => applyLoop(undefined, "Loop cleared.") },
+      ],
+      x,
+      y,
+      signal,
+      returnFocus,
+    });
+  }
+
   function toggleMetronome(): void {
     metronomeOn = !metronomeOn;
     player.setMetronome(metronomeOn);
@@ -834,12 +937,22 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
   fitButton.addEventListener("click", () => setView("fit"), { signal });
   fullButton.addEventListener("click", () => setView("full"), { signal });
   metronomeButton.addEventListener("click", toggleMetronome, { signal });
+  loopButton.addEventListener("click", toggleLoop, { signal });
+  loopButton.addEventListener("contextmenu", event => {
+    event.preventDefault();
+    const box = loopButton.getBoundingClientRect();
+    const fromKeyboard = event.clientX === 0 && event.clientY === 0;
+    openLoopMenu(fromKeyboard ? box.left : event.clientX, fromKeyboard ? box.top : event.clientY, loopButton);
+  }, { signal });
   document.addEventListener("keydown", event => {
     if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
     const target = event.target instanceof HTMLElement ? event.target : undefined;
-    if (event.key.toLowerCase() === "m" && !target?.closest("input:not([type=range]), textarea, select, [contenteditable]")) {
+    const typing = target?.closest("input:not([type=range]), textarea, select, [contenteditable]");
+    const key = event.key.toLowerCase();
+    if ((key === "m" || key === "l") && !typing) {
       event.preventDefault();
-      toggleMetronome();
+      if (key === "m") toggleMetronome();
+      else toggleLoop();
       return;
     }
     if (event.code !== "Space" || target?.closest("button, input, a, textarea, select, [contenteditable]")) return;
@@ -877,7 +990,22 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
     }),
     history,
     researched: researched?.then(research => research?.sections),
+    loop: loopSection,
+    loopRange: () => loop,
   });
+
+  const loopBand = mountLoopBand({
+    passage,
+    band: required("loop-band"),
+    region: required("loop-region"),
+    shade: required("loop-shade"),
+    signal,
+    loop: () => loop,
+    set: range => setLoop(range),
+    toggle: toggleLoop,
+    openMenu: (x, y) => openLoopMenu(x, y),
+  });
+  applyLoop(loadLoop(identity));
 
   // Ctrl+Z and Ctrl+Y undo and redo the last edit, whether to the sections or the tempo.
   if (library) {
@@ -903,6 +1031,7 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
   fitButton.disabled = false;
   fullButton.disabled = false;
   metronomeButton.disabled = false;
+  loopButton.disabled = false;
   showMetronome(metronomeButton);
   setView(viewMode);
   updateTransport();

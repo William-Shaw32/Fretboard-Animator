@@ -355,6 +355,7 @@ h1, h2, p, dl, dd { margin: 0; }
 }
 
 .track-timeline {
+  --loop-band-height: 14px;
   display: grid;
   grid-template-columns: 37px minmax(0, 1fr) 37px;
   gap: 11px;
@@ -369,6 +370,7 @@ h1, h2, p, dl, dd { margin: 0; }
   font-variant-numeric: tabular-nums;
 }
 
+.track-timeline .time { margin-top: var(--loop-band-height); }
 .time-elapsed { color: #e5e5e5; }
 .time-duration { text-align: right; color: var(--muted); }
 
@@ -376,6 +378,73 @@ h1, h2, p, dl, dd { margin: 0; }
   position: relative;
   min-width: 0;
 }
+
+/* The loop band above the ruler, like a DAW's cycle area: drag to set a loop, click to turn it on or off. */
+.loop-band {
+  position: relative;
+  height: var(--loop-band-height);
+  cursor: pointer;
+  touch-action: none;
+}
+
+.loop-band[aria-disabled="true"] { cursor: default; }
+.loop-band:hover:not([aria-disabled="true"]) { background: linear-gradient(#ffffff00 3px, #ffffff08 3px, #ffffff08 11px, #ffffff00 11px); }
+
+.loop-region {
+  position: absolute;
+  inset-block: 3px;
+  box-sizing: border-box;
+  border: 1px solid #5c5c5c;
+  border-radius: 4px;
+  background: #383838;
+  cursor: grab;
+}
+
+.loop-region[hidden] { display: none; }
+.loop-region[data-state="on"] { border-color: #fff; background: #dcdcdc; }
+.loop-band.dragging, .loop-band.dragging .loop-region { cursor: grabbing; }
+
+/* Resize handles, wider than they look. */
+.loop-edge {
+  position: absolute;
+  inset-block: -3px;
+  width: 9px;
+  cursor: ew-resize;
+}
+
+.loop-edge[data-edge="start"] { left: -5px; }
+.loop-edge[data-edge="end"] { right: -5px; }
+.loop-band.dragging .loop-edge { cursor: inherit; }
+
+/* While dragging, the loop shows the bars it covers. */
+.loop-region[data-position]::after {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: #f5f5f5;
+  color: #0d0d0d;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  content: attr(data-position);
+  pointer-events: none;
+}
+
+/* While the loop is on, a light tint and edge lines run down through the ruler and the sections. */
+.loop-shade {
+  position: absolute;
+  z-index: 1;
+  top: var(--loop-band-height);
+  bottom: 0;
+  background: #ffffff0c;
+  box-shadow: inset 1px 0 #ffffffa0, inset -1px 0 #ffffffa0;
+  pointer-events: none;
+}
+
+.loop-shade[hidden] { display: none; }
 
 /* The bar ruler: a tick per bar (or every few bars when narrow) and bar numbers. Click or drag to move the playhead. */
 .ruler {
@@ -435,7 +504,7 @@ h1, h2, p, dl, dd { margin: 0; }
 .playhead {
   position: absolute;
   z-index: 2;
-  top: 0;
+  top: var(--loop-band-height);
   bottom: 0;
   width: 1px;
   margin-left: -0.5px;
@@ -623,7 +692,7 @@ h1, h2, p, dl, dd { margin: 0; }
   flex: 0 0 auto;
 }
 
-.play-button, .start-button {
+.play-button, .start-button, .loop-button {
   height: 42px;
   display: inline-flex;
   align-items: center;
@@ -664,7 +733,7 @@ h1, h2, p, dl, dd { margin: 0; }
   transition: stroke-dashoffset 160ms linear;
 }
 
-.start-button {
+.start-button, .loop-button {
   width: 42px;
   border: 1px solid #414141;
   color: #e4e4e4;
@@ -672,7 +741,7 @@ h1, h2, p, dl, dd { margin: 0; }
   box-shadow: 0 1px 0 #ffffff0a inset;
 }
 
-.start-button:hover {
+.start-button:hover, .loop-button:hover {
   background: #353535;
   border-color: #575757;
 }
@@ -834,7 +903,15 @@ h1, h2, p, dl, dd { margin: 0; }
 .metronome-volume:hover::-webkit-slider-thumb, .metronome-volume:active::-webkit-slider-thumb { background: #fff; }
 .metronome-volume:focus-visible { outline: 2px solid #ffffffb0; outline-offset: 3px; border-radius: 4px; }
 
-.play-button:active, .start-button:active, .metronome-button:active { transform: translateY(1px); }
+.loop-button[aria-pressed="true"] {
+  color: #141414;
+  background: #dcdcdc;
+  border-color: #fff;
+}
+
+.loop-button[aria-pressed="true"]:hover { background: #f0f0f0; border-color: #fff; }
+
+.play-button:active, .start-button:active, .loop-button:active, .metronome-button:active { transform: translateY(1px); }
 
 .playback-readouts {
   display: flex;
@@ -1266,16 +1343,26 @@ h1, h2, p, dl, dd { margin: 0; }
 }
 
 /*
- * When the transport row is tight, the Metronome button keeps its icon and light, and Play gets narrower,
- * so the readouts and the volume control stay on one line with the controls.
+ * When the transport row is tight, the Metronome button keeps its icon and light, Play gets narrower, and at the
+ * narrowest the buttons and readouts close up and Play shows just its icon, so the readouts and the volume control
+ * stay on one line with the controls.
  */
-@container transport (max-width: 720px) {
+@container transport (max-width: 775px) {
   .metronome-label { display: none; }
   .metronome-button { gap: 6px; padding: 0 9px; }
 }
 
-@container transport (max-width: 640px) {
+@container transport (max-width: 690px) {
   .play-button { min-width: 77px; }
+}
+
+@container transport (max-width: 650px) {
+  .play-button { min-width: 46px; padding: 0 12px; }
+  #play-label { display: none; }
+  .transport-bottom { gap: 10px; }
+  .transport-controls { gap: 6px; }
+  .start-button, .loop-button, .volume-button { width: 38px; }
+  .measure-readout { min-width: 71px; }
 }
 
 @media (max-width: 540px) {

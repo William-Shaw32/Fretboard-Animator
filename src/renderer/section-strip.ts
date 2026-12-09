@@ -1,6 +1,7 @@
-import { openContextMenu } from "./context-menu.js";
+import { openContextMenu, type MenuItem } from "./context-menu.js";
 import type { EditHistory, HistoryStep } from "./edit-history.js";
 import type { SectionEdit } from "./library-view.js";
+import type { LoopRange } from "./loop-range.js";
 import type { Passage } from "./score.js";
 import { snapTick } from "./timeline.js";
 
@@ -19,6 +20,10 @@ export interface SectionStripOptions {
   history: EditHistory;
   /** The sections as researched, before any edits in the player, for resetting them. */
   researched?: Promise<SectionEdit[] | undefined>;
+  /** Loops a section, or with `extend`, widens the loop to take it in. */
+  loop(index: number, extend: boolean): void;
+  /** The current loop, for the menu. */
+  loopRange(): LoopRange | undefined;
 }
 
 /**
@@ -49,8 +54,9 @@ export interface SectionStrip {
 
 /**
  * The strip of song sections under the scrubber. Sections cover the song with no gaps: each runs from its start to
- * the next section's start. Click to jump, double-click to rename, right-click for Rename, Split at playhead, Delete,
- * and a reset of every section to the researched ones. Drag a boundary to move it (snapping to bars, or beats with
+ * the next section's start. Click to jump, Shift-click to loop (or widen the loop to take it in), double-click to
+ * rename, right-click for Rename, Split at playhead, Delete, the loop options, and a reset of every section to the
+ * researched ones. Drag a boundary to move it (snapping to bars, or beats with
  * Shift). Every edit saves at once, and goes in the shared undo history.
  */
 export function mountSectionStrip(options: SectionStripOptions): SectionStrip {
@@ -114,26 +120,32 @@ export function mountSectionStrip(options: SectionStripOptions): SectionStrip {
       const button = document.createElement("button");
       button.className = "section-marker";
       button.type = "button";
-      button.title = editable ? `${section.label}\nDouble-click to rename · right-click for options` : section.label;
+      button.title = editable
+        ? `${section.label}\nShift-click to loop · double-click to rename · right-click for options`
+        : `${section.label}\nShift-click to loop · right-click for options`;
       button.setAttribute("aria-label", `Jump to ${section.label}`);
       if (editable) button.setAttribute("aria-keyshortcuts", "F2 Delete");
       const label = document.createElement("span");
       label.className = "section-marker-label";
       label.textContent = section.label;
       button.append(label);
-      button.addEventListener("click", () => {
+      button.addEventListener("click", event => {
+        if (event.shiftKey) {
+          options.loop(index, true);
+          return;
+        }
         const { startSeconds, label: name } = passage.sections[index];
         options.seek(startSeconds, name);
       }, { signal });
+      button.addEventListener("contextmenu", event => {
+        event.preventDefault();
+        // A keyboard-opened menu has no pointer position, so anchor it to the section.
+        const box = button.getBoundingClientRect();
+        const fromKeyboard = event.clientX === 0 && event.clientY === 0;
+        openMenu(index, fromKeyboard ? box.left + 8 : event.clientX, fromKeyboard ? box.bottom : event.clientY);
+      }, { signal });
       if (editable) {
         button.addEventListener("dblclick", () => startRename(index), { signal });
-        button.addEventListener("contextmenu", event => {
-          event.preventDefault();
-          // A keyboard-opened menu has no pointer position, so anchor it to the section.
-          const box = button.getBoundingClientRect();
-          const fromKeyboard = event.clientX === 0 && event.clientY === 0;
-          openMenu(index, fromKeyboard ? box.left + 8 : event.clientX, fromKeyboard ? box.bottom : event.clientY);
-        }, { signal });
         button.addEventListener("keydown", event => {
           if (event.key === "F2") startRename(index);
           else if (event.key === "Delete") deleteSection(index);
@@ -272,24 +284,41 @@ export function mountSectionStrip(options: SectionStripOptions): SectionStrip {
     if (history.busy) return;
     const section = passage.sections[index];
     const canSplit = splitTick(index) !== undefined;
+    const loop = options.loopRange();
+    const looped = loop?.enabled && loop.startTick === section.startTick && loop.endTick === endOf(index);
+    const inside = loop?.enabled && loop.startTick <= section.startTick && loop.endTick >= endOf(index);
+    const editItems: MenuItem[] = editable ? [
+      { text: "Rename", hint: "F2", enabled: true, run: () => startRename(index) },
+      {
+        text: "Split at playhead",
+        hint: canSplit ? describe(splitTick(index)!) : "Move the playhead into this section",
+        enabled: canSplit,
+        run: () => void split(index),
+      },
+      { text: "Delete", hint: "Del", enabled: passage.sections.length > 1, run: () => deleteSection(index) },
+    ] : [];
+    const loopItems: MenuItem[] = [
+      {
+        text: "Loop this section",
+        hint: looped ? "Looping" : "",
+        enabled: !looped,
+        separated: editItems.length > 0,
+        run: () => options.loop(index, false),
+      },
+      { text: "Add to loop", hint: "Shift+click", enabled: Boolean(loop?.enabled && !inside), run: () => options.loop(index, true) },
+    ];
     closeMenu = openContextMenu({
       label: `${section.label} options`,
       items: [
-        { text: "Rename", hint: "F2", enabled: true, run: () => startRename(index) },
-        {
-          text: "Split at playhead",
-          hint: canSplit ? describe(splitTick(index)!) : "Move the playhead into this section",
-          enabled: canSplit,
-          run: () => void split(index),
-        },
-        { text: "Delete", hint: "Del", enabled: passage.sections.length > 1, run: () => deleteSection(index) },
+        ...editItems,
+        ...loopItems,
         // Not just this section: puts back every section as researched.
-        {
+        ...editable ? [{
           text: "Reset song sections to researched default",
           enabled: researched !== undefined && JSON.stringify(researched) !== JSON.stringify(edits()),
           separated: true,
           run: () => void commit(researched!.map(section => ({ ...section })), "Song sections reset to the researched default."),
-        },
+        }] : [],
       ],
       x,
       y,

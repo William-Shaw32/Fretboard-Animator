@@ -9,7 +9,47 @@ interface Voice extends Layer {
   startedAt: number;
   offset: number;
   click?: Layer;
+  /** The loop this voice repeats, set when it starts before the loop's end. */
+  loop?: PlaybackLoop;
+  /** Keeps the fades at each repeat scheduled ahead of the context clock. */
+  wrapTimer?: ReturnType<typeof setInterval>;
+  /** The context time up to which those fades are scheduled. */
+  wrapsUntil?: number;
 }
+
+/** A stretch of the passage, in seconds, that playback repeats. */
+export interface PlaybackLoop {
+  start: number;
+  end: number;
+}
+
+/**
+ * Where a voice that started at `offset` has reached after `elapsed` seconds. Inside a loop it wraps from the
+ * loop's end back to its start, as the audio does; from before the loop it plays into it first.
+ */
+export function loopedPosition(offset: number, elapsed: number, loop?: PlaybackLoop): number {
+  const raw = offset + Math.max(0, elapsed);
+  if (!loop || offset >= loop.end || raw < loop.end) return raw;
+  return loop.start + (raw - loop.start) % (loop.end - loop.start);
+}
+
+/** The context times at which a voice's loop jumps back to its start, from `from` up to `until`. */
+export function loopWrapTimes(startedAt: number, offset: number, loop: PlaybackLoop, from: number, until: number): number[] {
+  const length = loop.end - loop.start;
+  const first = startedAt + (loop.end - offset);
+  const times: number[] = [];
+  let index = Math.max(0, Math.ceil((from - first) / length - 1e-9));
+  for (let time = first + index * length; time < until; time = first + ++index * length) times.push(time);
+  return times;
+}
+
+// Each repeat fades the notes out over the last few milliseconds before the jump back and in again after it, so a
+// note still ringing at the loop's end doesn't click when it's cut off.
+const wrapFadeOut = 0.004;
+const wrapFadeIn = 0.002;
+// How far ahead those fades are scheduled, and how often more are added.
+const wrapHorizon = 60;
+const wrapRefreshMs = 20_000;
 
 export interface MetronomeClick {
   time: number;
@@ -214,6 +254,7 @@ export class PassagePlayer {
   private clickVolume = 1;
   private clickOutput?: GainNode;
   private clickSettings: MetronomeSettings = defaultMetronome;
+  private loop?: PlaybackLoop;
   private rendering?: Promise<void>;
   private disposed = false;
 
@@ -249,8 +290,22 @@ export class PassagePlayer {
 
   get position(): number {
     if (!this.voice || !this.context) return this.pausedAt;
-    const { offset, startedAt } = this.voice;
-    return Math.min(this.passage.duration, offset + Math.max(0, this.context.currentTime - startedAt));
+    return this.voicePosition(this.voice, this.context.currentTime);
+  }
+
+  private voicePosition(voice: Voice, time: number): number {
+    return Math.min(this.passage.duration, loopedPosition(voice.offset, time - voice.startedAt, voice.loop));
+  }
+
+  /**
+   * Sets the stretch that playback repeats, or none. While playing, the change takes effect from the current
+   * position: from inside or before the loop, playback repeats it; from after it, playback runs on to the end.
+   */
+  setLoop(loop: PlaybackLoop | undefined): void {
+    const next = loop && loop.end > loop.start ? { start: Math.max(0, loop.start), end: Math.min(this.passage.duration, loop.end) } : undefined;
+    if (next?.start === this.loop?.start && next?.end === this.loop?.end) return;
+    this.loop = next;
+    if (this.voice) this.seek(this.position);
   }
 
   async play(): Promise<void> {
@@ -261,6 +316,8 @@ export class PassagePlayer {
     if (request !== this.playRequest) return;
     if (context.state !== "running") throw new Error("The audio device is unavailable.");
     if (this.pausedAt >= this.passage.duration) this.pausedAt = 0;
+    // Like a DAW's loop: Play from past the loop starts at the loop's start.
+    if (this.loop && this.pausedAt >= this.loop.end) this.pausedAt = this.loop.start;
     await this.prepare();
     if (request !== this.playRequest || this.disposed || !this.buffer) return;
     this.startVoice(context, this.buffer);
@@ -353,6 +410,13 @@ export class PassagePlayer {
     gain.gain.setValueAtTime(0, startedAt);
     gain.gain.linearRampToValueAtTime(1, startedAt + 0.008);
     const voice: Voice = { source, gain, startedAt, offset: this.pausedAt };
+    // A voice that starts past the loop plays on to the end, as in a DAW.
+    if (this.loop && this.pausedAt < this.loop.end) {
+      voice.loop = this.loop;
+      this.loopSource(source, this.loop);
+      this.scheduleWraps(context, voice);
+      voice.wrapTimer = setInterval(() => this.scheduleWraps(context, voice), wrapRefreshMs);
+    }
     source.onended = () => {
       source.disconnect();
       gain.disconnect();
@@ -365,6 +429,26 @@ export class PassagePlayer {
     this.voice = voice;
     // Once the click track exists, start it with every voice so toggling it is instant.
     if (this.metronome || this.clickBuffer) this.startClicks(context, voice, startedAt);
+  }
+
+  private loopSource(source: AudioBufferSourceNode, loop: PlaybackLoop): void {
+    source.loop = true;
+    source.loopStart = loop.start;
+    source.loopEnd = loop.end;
+  }
+
+  /** Schedules the short fades around each of the voice's repeats, up to a minute ahead. */
+  private scheduleWraps(context: AudioContext, voice: Voice): void {
+    if (!voice.loop || this.voice !== voice) return;
+    const from = voice.wrapsUntil ?? context.currentTime;
+    const until = context.currentTime + wrapHorizon;
+    const gain = voice.gain.gain;
+    for (const time of loopWrapTimes(voice.startedAt, voice.offset, voice.loop, from, until)) {
+      gain.setValueAtTime(1, Math.max(voice.startedAt + 0.008, time - wrapFadeOut));
+      gain.linearRampToValueAtTime(0, time);
+      gain.linearRampToValueAtTime(1, time + wrapFadeIn);
+    }
+    voice.wrapsUntil = until;
   }
 
   /** The instruments' volume stage, shared by every voice on this context. */
@@ -390,11 +474,13 @@ export class PassagePlayer {
   private startClicks(context: AudioContext, voice: Voice, when: number): void {
     const buffer = this.clickBuffer ??= renderClicks(context, this.passage, this.clickSettings);
     // Both sources run on the context clock, so equal positions at equal times stay sample-aligned.
-    const offset = voice.offset + (when - voice.startedAt);
+    const offset = this.voicePosition(voice, when);
     if (offset >= buffer.duration) return;
     const source = context.createBufferSource();
     const gain = context.createGain();
     source.buffer = buffer;
+    // The clicks repeat with the notes, so they stay on the same samples through every pass.
+    if (voice.loop) this.loopSource(source, voice.loop);
     gain.gain.value = this.metronome ? 1 : 0;
     source.connect(gain).connect(this.metronomeOutput(context));
     source.onended = () => {
@@ -410,6 +496,7 @@ export class PassagePlayer {
     const context = this.context;
     if (!voice || !context) return;
     this.voice = undefined;
+    clearInterval(voice.wrapTimer);
     const now = context.currentTime;
     for (const layer of voice.click ? [voice, voice.click] : [voice]) {
       layer.gain.gain.cancelAndHoldAtTime(now);
