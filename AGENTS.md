@@ -47,6 +47,8 @@ The user studies these animations to learn how great players play, so every note
 
 ## Animation requests in chat
 
+The shared skills live in `.agents/skills/`. Claude Code loads skills only from `.claude/skills/`, so each one there is a short pointer to its `.agents/skills/` counterpart, which also gives Claude Code the `/create-animation`, `/review-animation`, and `/show-animation-form` commands. Edit the shared skill, not the pointer. A new shared skill needs a matching pointer.
+
 For every submitted form or request to create or fully redo a Fretboard Animator animation, read and follow the [`create-animation` skill](.agents/skills/create-animation/SKILL.md) before starting work. This applies to `$create-animation` and ordinary requests such as “do the bass line from the first verse through the chorus.” Use the song and passage details already in the conversation when the user refers to them. If the skill was not loaded automatically, open its file directly.
 
 For a request to review a saved animation or correct a specific part of it, read and follow the [`review-animation` skill](.agents/skills/review-animation/SKILL.md). This applies to `$review-animation` and ordinary requests such as “check the bass around 0:42” when the conversation refers to a saved entry. A review alone reports findings. Replace the saved entry when the user asks for a correction.

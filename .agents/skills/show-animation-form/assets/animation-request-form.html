@@ -147,6 +147,16 @@
         }
       }
 
+      if (typeof sendPrompt === "function") {
+        try {
+          // Claude's chat puts the request in the message box for the user to send.
+          sendPrompt(prompt);
+          return;
+        } catch {
+          // Show a copyable request if the host cannot submit it.
+        }
+      }
+
       fallbackText.value = prompt;
       fallback.hidden = false;
       fallbackText.focus();
