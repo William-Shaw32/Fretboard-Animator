@@ -210,6 +210,9 @@ export class PassagePlayer {
   /** The instruments' gain, 0 to 2 (+6 dB). The metronome doesn't pass through it. */
   private volume = 1;
   private output?: GainNode;
+  /** The metronome's own gain, 0 to 2, separate from its on/off switch. */
+  private clickVolume = 1;
+  private clickOutput?: GainNode;
   private clickSettings: MetronomeSettings = defaultMetronome;
   private rendering?: Promise<void>;
   private disposed = false;
@@ -305,6 +308,16 @@ export class PassagePlayer {
     this.output.gain.setTargetAtTime(this.volume, now, 0.015);
   }
 
+  /** Sets the metronome's gain (0 to 2) without interrupting playback. */
+  setClickVolume(gain: number): void {
+    this.clickVolume = Math.max(0, Math.min(2, gain));
+    const context = this.context;
+    if (!this.clickOutput || !context) return;
+    const now = context.currentTime;
+    this.clickOutput.gain.cancelAndHoldAtTime(now);
+    this.clickOutput.gain.setTargetAtTime(this.clickVolume, now, 0.015);
+  }
+
   /** Changes how the metronome clicks. While playing, the new clicks take over at the current position. */
   setClickSettings(settings: MetronomeSettings): void {
     this.clickSettings = settings;
@@ -325,6 +338,7 @@ export class PassagePlayer {
     const context = this.context;
     this.context = undefined;
     this.output = undefined;
+    this.clickOutput = undefined;
     this.buffer = undefined;
     this.clickBuffer = undefined;
     if (context) void context.close().catch(error => console.error("Could not close the audio device.", error));
@@ -363,6 +377,16 @@ export class PassagePlayer {
     return this.output;
   }
 
+  /** The metronome's volume stage, shared by every click track on this context. */
+  private metronomeOutput(context: AudioContext): GainNode {
+    if (!this.clickOutput) {
+      this.clickOutput = context.createGain();
+      this.clickOutput.gain.value = this.clickVolume;
+      this.clickOutput.connect(context.destination);
+    }
+    return this.clickOutput;
+  }
+
   private startClicks(context: AudioContext, voice: Voice, when: number): void {
     const buffer = this.clickBuffer ??= renderClicks(context, this.passage, this.clickSettings);
     // Both sources run on the context clock, so equal positions at equal times stay sample-aligned.
@@ -372,7 +396,7 @@ export class PassagePlayer {
     const gain = context.createGain();
     source.buffer = buffer;
     gain.gain.value = this.metronome ? 1 : 0;
-    source.connect(gain).connect(context.destination);
+    source.connect(gain).connect(this.metronomeOutput(context));
     source.onended = () => {
       source.disconnect();
       gain.disconnect();

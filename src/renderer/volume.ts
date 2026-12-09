@@ -1,7 +1,7 @@
 /**
- * The instrument volume fader. Its level is a percentage of the fader's travel, 0 to 100. It's a listening
- * preference for the session: every launch starts at the default, and opening another animation keeps it.
- * Nothing is saved.
+ * The instrument volume fader, and the metronome's. A level is a percentage of the fader's travel, 0 to 100.
+ * It's a listening preference for the session: every launch starts at the default, and opening another
+ * animation keeps it. Nothing is saved.
  */
 
 export const defaultVolume = 70;
@@ -26,6 +26,23 @@ export function loadVolume(): number {
 export function saveVolume(value: number): number {
   level = clampVolume(value);
   return level;
+}
+
+/**
+ * The metronome's level, on the same scale and curve, set in the metronome options. It starts at 50%, the
+ * clicks as synthesized, since they already cut through. Like the instrument volume, it lasts the session.
+ */
+export const defaultMetronomeVolume = 50;
+
+let metronomeLevel = defaultMetronomeVolume;
+
+export function loadMetronomeVolume(): number {
+  return metronomeLevel;
+}
+
+export function saveMetronomeVolume(value: number): number {
+  metronomeLevel = clampVolume(value);
+  return metronomeLevel;
 }
 
 export function clampVolume(value: number): number {

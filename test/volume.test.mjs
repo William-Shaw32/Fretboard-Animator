@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  clampVolume, defaultVolume, describeVolume, loadVolume, maxVolumeGain, saveVolume, volumeGain,
+  clampVolume, defaultMetronomeVolume, defaultVolume, describeVolume, loadMetronomeVolume, loadVolume, maxVolumeGain,
+  saveMetronomeVolume, saveVolume, volumeGain,
 } from "../dist/renderer/volume.js";
 
 test("the volume starts at the default and keeps what the player sets", () => {
@@ -10,6 +11,16 @@ test("the volume starts at the default and keeps what the player sets", () => {
   assert.equal(loadVolume(), 42);
   assert.equal(saveVolume(100), 100);
   saveVolume(defaultVolume);
+});
+
+test("the metronome has its own level, starting at the clicks as synthesized", () => {
+  assert.equal(defaultMetronomeVolume, 50);
+  assert.equal(volumeGain(defaultMetronomeVolume), 1);
+  assert.equal(loadMetronomeVolume(), defaultMetronomeVolume);
+  saveMetronomeVolume(80);
+  assert.equal(loadMetronomeVolume(), 80);
+  assert.equal(loadVolume(), defaultVolume);
+  saveMetronomeVolume(defaultMetronomeVolume);
 });
 
 test("volume levels stay on the fader", () => {

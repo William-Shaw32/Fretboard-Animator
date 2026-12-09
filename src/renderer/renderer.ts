@@ -12,7 +12,10 @@ import { keyMarkerAt, noteAt, readPassageJson, type Passage, type TimedNote } fr
 import { mountSectionStrip, type SectionStrip } from "./section-strip.js";
 import { formatBpm, mountTempoField } from "./tempo-field.js";
 import { describeTick, meterLabel, mountTimeline, type Timeline } from "./timeline.js";
-import { defaultVolume, describeVolume, loadVolume, saveVolume, volumeBigStep, volumeGain, volumeStep } from "./volume.js";
+import {
+  defaultMetronomeVolume, defaultVolume, describeVolume, loadMetronomeVolume, loadVolume, saveMetronomeVolume, saveVolume,
+  volumeBigStep, volumeGain, volumeStep,
+} from "./volume.js";
 import {
   describeShift, loadTuningShift, saveTuningShift, shiftLimits, shiftPassage, tuningNames,
 } from "./tuning-shift.js";
@@ -85,14 +88,43 @@ const accentSelect = required<HTMLSelectElement>("metronome-accent");
 
 for (let every = 2; every <= maxAccentEvery; every++) accentSelect.add(new Option(`Every ${every} clicks`, String(every)));
 
+const metronomeVolume = required<HTMLInputElement>("metronome-volume");
+// The open animation's player, which both volume controls set. Their levels outlast it, for the session.
+let volumeTarget: PassagePlayer | undefined;
+
 /** Opens or closes the metronome options panel, which opens above the Metronome button. */
 function showMetronomeOptions(open: boolean, returnFocus = false): void {
   if (open && metronomeOptionsButton.disabled) return;
   metronomeOptions.hidden = !open;
   metronomeOptionsButton.setAttribute("aria-expanded", String(open));
-  if (open) clicksSelect.focus();
+  if (open) metronomeVolume.focus();
   else if (returnFocus) metronomeOptionsButton.focus();
 }
+
+/** Shows the metronome's volume on its slider. Like the instrument volume, it lasts the session, not one animation. */
+function showMetronomeVolume(): void {
+  const level = loadMetronomeVolume();
+  const text = describeVolume(level);
+  metronomeVolume.value = String(level);
+  metronomeVolume.style.setProperty("--level", String(level / 100));
+  metronomeVolume.setAttribute("aria-valuetext", text);
+  required("metronome-volume-value").textContent = text;
+}
+
+function setMetronomeVolume(value: number): void {
+  saveMetronomeVolume(value);
+  showMetronomeVolume();
+  volumeTarget?.setClickVolume(volumeGain(loadMetronomeVolume()));
+}
+
+metronomeVolume.addEventListener("input", () => setMetronomeVolume(Number(metronomeVolume.value)));
+metronomeVolume.addEventListener("dblclick", () => setMetronomeVolume(defaultMetronomeVolume));
+metronomeVolume.addEventListener("wheel", event => {
+  if (event.deltaY === 0) return;
+  event.preventDefault();
+  setMetronomeVolume(loadMetronomeVolume() + (event.deltaY < 0 ? volumeStep : -volumeStep));
+}, { passive: false });
+showMetronomeVolume();
 
 metronomeOptionsButton.addEventListener("click", () => showMetronomeOptions(metronomeOptions.hasAttribute("hidden")));
 required("metronome-button").addEventListener("contextmenu", event => {
@@ -207,8 +239,6 @@ tuningOptions.addEventListener("keydown", event => {
 const volumeButton = required<HTMLButtonElement>("volume-button");
 const volumePanel = required("volume-panel");
 const volumeFader = required("volume-fader");
-// The open animation's player, which the volume fader sets. The level itself outlasts it, for the session.
-let volumeTarget: PassagePlayer | undefined;
 const volumeMenus = new AbortController();
 
 /** Shows the volume level on the fader, its readout, and the button's icon. */
@@ -346,9 +376,11 @@ function mountEmpty(): () => void {
   metronomeButton.disabled = false;
   metronomeButton.style.setProperty("--beat", String(metronomeOn ? 1 : 0));
   showMetronome(metronomeButton);
-  // Click spacing and accents belong to each animation, so they wait until one is open.
+  // The metronome's volume can be set ahead of time, but click spacing and accents belong to each animation,
+  // so they wait until one is open.
   showMetronomeOptions(false);
-  metronomeOptionsButton.disabled = true;
+  clicksSelect.disabled = true;
+  accentSelect.disabled = true;
   const toggle = (): void => {
     metronomeOn = !metronomeOn;
     showMetronome(metronomeButton);
@@ -461,6 +493,7 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
   });
   player.setMetronome(metronomeOn);
   player.setVolume(volumeGain(loadVolume()));
+  player.setClickVolume(volumeGain(loadMetronomeVolume()));
   volumeTarget = player;
   const { timing } = passage;
 
@@ -478,7 +511,8 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
   }
   applyClickSettings(clickSettings);
   clicksSelect.querySelector<HTMLOptionElement>('option[value="double"]')!.disabled = !canClickEveryOtherBeat(passage);
-  metronomeOptionsButton.disabled = false;
+  clicksSelect.disabled = false;
+  accentSelect.disabled = false;
   const changeClicks = (settings: MetronomeSettings, message: string): void => {
     applyClickSettings(settings);
     saveMetronomeSettings(metronomeKey, settings);
