@@ -345,6 +345,7 @@ h1, h2, p, dl, dd { margin: 0; }
 .tuning-reset:disabled { color: var(--faint); }
 
 .transport {
+  container: transport / inline-size;
   display: grid;
   gap: 12px;
   padding: 13px clamp(15px, 2.2vw, 29px) 16px;
@@ -801,6 +802,113 @@ h1, h2, p, dl, dd { margin: 0; }
   gap: clamp(10px, 1.1vw, 18px);
 }
 
+/* The readouts and the volume control share the row's right side and wrap together. */
+.transport-right {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+  gap: clamp(10px, 1.1vw, 18px);
+}
+
+.volume-group {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.volume-button {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #414141;
+  border-radius: 9px;
+  color: #cdcdcd;
+  background: #272727;
+  box-shadow: 0 1px 0 #ffffff0a inset;
+  transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease;
+}
+
+.volume-button:hover, .volume-button[aria-expanded="true"] {
+  color: var(--paper);
+  background: #353535;
+  border-color: #575757;
+}
+
+.volume-button .volume-mute-mark { display: none; }
+.volume-button[data-level="muted"] .volume-wave { display: none; }
+.volume-button[data-level="muted"] .volume-mute-mark { display: inline; }
+.volume-button[data-level="low"] .volume-wave-far { display: none; }
+
+/* Opens upward like the metronome options, aligned to the button's right edge. */
+.volume-panel {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  z-index: 20;
+  width: 58px;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 12px 0 14px;
+  border: 1px solid #3c3c3c;
+  border-radius: 9px;
+  background: #1f1f1f;
+  box-shadow: 0 10px 30px #000a;
+}
+
+.volume-value {
+  color: #ededed;
+  font-size: 12px;
+  font-weight: 590;
+  font-variant-numeric: tabular-nums;
+}
+
+.volume-fader {
+  --level: 1;
+  position: relative;
+  width: 30px;
+  height: 168px;
+  border-radius: 6px;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.volume-fader:focus-visible { outline: 2px solid #ffffffb0; outline-offset: 3px; }
+
+.volume-track {
+  position: absolute;
+  inset: 8px auto 8px 50%;
+  width: 4px;
+  translate: -50% 0;
+  border-radius: 2px;
+  background: #3a3a3a;
+  overflow: hidden;
+}
+
+.volume-fill {
+  position: absolute;
+  inset: auto 0 0;
+  height: calc(var(--level) * 100%);
+  background: #e9e9e9;
+}
+
+.volume-thumb {
+  position: absolute;
+  left: 50%;
+  bottom: calc(8px + var(--level) * (100% - 16px));
+  width: 24px;
+  height: 10px;
+  translate: -50% 50%;
+  border: 1px solid #6a6a6a;
+  border-radius: 3px;
+  background: #d9d9d9;
+  box-shadow: 0 2px 6px #0009;
+}
+
+.volume-fader:hover .volume-thumb, .volume-fader:active .volume-thumb { background: #fff; }
+
 .readout-group {
   min-width: 0;
   padding-left: clamp(10px, 1.1vw, 18px);
@@ -1114,10 +1222,17 @@ h1, h2, p, dl, dd { margin: 0; }
   .board-mount { height: clamp(205px, 34vh, 360px); }
 }
 
-/* In a narrow window the Metronome button keeps its icon and light, so the readouts stay on one line. */
-@media (max-width: 760px) {
+/*
+ * When the transport row is tight, the Metronome button keeps its icon and light, and Play gets narrower,
+ * so the readouts and the volume control stay on one line with the controls.
+ */
+@container transport (max-width: 720px) {
   .metronome-label { display: none; }
   .metronome-button { gap: 6px; padding: 0 9px; }
+}
+
+@container transport (max-width: 640px) {
+  .play-button { min-width: 77px; }
 }
 
 @media (max-width: 540px) {

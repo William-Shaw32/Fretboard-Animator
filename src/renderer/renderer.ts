@@ -12,6 +12,7 @@ import { keyMarkerAt, noteAt, readPassageJson, type Passage, type TimedNote } fr
 import { mountSectionStrip, type SectionStrip } from "./section-strip.js";
 import { formatBpm, mountTempoField } from "./tempo-field.js";
 import { describeTick, meterLabel, mountTimeline, type Timeline } from "./timeline.js";
+import { defaultVolume, describeVolume, loadVolume, saveVolume, volumeBigStep, volumeGain, volumeStep } from "./volume.js";
 import {
   describeShift, loadTuningShift, saveTuningShift, shiftLimits, shiftPassage, tuningNames,
 } from "./tuning-shift.js";
@@ -203,6 +204,114 @@ tuningOptions.addEventListener("keydown", event => {
   showTuningOptions(false, true);
 });
 
+const volumeButton = required<HTMLButtonElement>("volume-button");
+const volumePanel = required("volume-panel");
+const volumeFader = required("volume-fader");
+// The open animation's player, which the volume fader sets. The level itself outlasts it, for the session.
+let volumeTarget: PassagePlayer | undefined;
+const volumeMenus = new AbortController();
+
+/** Shows the volume level on the fader, its readout, and the button's icon. */
+function showVolume(): void {
+  const level = loadVolume();
+  const text = describeVolume(level);
+  volumeFader.style.setProperty("--level", String(level / 100));
+  volumeFader.setAttribute("aria-valuenow", String(level));
+  volumeFader.setAttribute("aria-valuetext", text);
+  required("volume-value").textContent = text;
+  volumeButton.dataset.level = level === 0 ? "muted" : level < 50 ? "low" : "high";
+  volumeButton.setAttribute("aria-label", `Instrument volume: ${text}`);
+  volumeButton.title = level === defaultVolume ? "Instrument volume" : `Instrument volume: ${text}. Right-click to reset.`;
+}
+
+function setVolume(value: number): void {
+  saveVolume(value);
+  showVolume();
+  volumeTarget?.setVolume(volumeGain(loadVolume()));
+}
+
+function showVolumePanel(open: boolean, returnFocus = false): void {
+  volumePanel.hidden = !open;
+  volumeButton.setAttribute("aria-expanded", String(open));
+  if (open) volumeFader.focus();
+  else if (returnFocus) volumeButton.focus();
+}
+
+/** The fader level under a point, from the bottom of its travel (0) to the top (100). */
+function volumeAt(clientY: number): number {
+  const box = volumeFader.getBoundingClientRect();
+  const inset = 8;
+  return ((box.bottom - inset - clientY) / (box.height - 2 * inset)) * 100;
+}
+
+/** Arrow keys step the level, Page Up and Page Down step it further, and Home and End go to the ends. */
+function volumeKey(event: KeyboardEvent, ends: boolean): boolean {
+  const level = loadVolume();
+  const steps: Record<string, number> = {
+    ArrowUp: volumeStep, ArrowRight: volumeStep, ArrowDown: -volumeStep, ArrowLeft: -volumeStep,
+    PageUp: volumeBigStep, PageDown: -volumeBigStep,
+  };
+  if (event.key in steps) setVolume(level + steps[event.key]);
+  else if (ends && event.key === "Home") setVolume(0);
+  else if (ends && event.key === "End") setVolume(100);
+  else return false;
+  event.preventDefault();
+  return true;
+}
+
+function wheelVolume(event: WheelEvent): void {
+  if (event.deltaY === 0) return;
+  event.preventDefault();
+  setVolume(loadVolume() + (event.deltaY < 0 ? volumeStep : -volumeStep));
+}
+
+volumeButton.addEventListener("click", () => showVolumePanel(volumePanel.hasAttribute("hidden")));
+volumeButton.addEventListener("keydown", event => {
+  if (event.key === "ArrowUp" || event.key === "ArrowDown") volumeKey(event, false);
+});
+volumeButton.addEventListener("wheel", wheelVolume, { passive: false });
+volumeButton.addEventListener("contextmenu", event => {
+  event.preventDefault();
+  showVolumePanel(false);
+  openContextMenu({
+    label: "Volume options",
+    items: [{
+      text: "Reset volume",
+      hint: describeVolume(defaultVolume),
+      enabled: loadVolume() !== defaultVolume,
+      run: () => setVolume(defaultVolume),
+    }],
+    x: event.clientX,
+    y: event.clientY,
+    signal: volumeMenus.signal,
+    returnFocus: volumeButton,
+  });
+});
+volumeFader.addEventListener("pointerdown", event => {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  volumeFader.focus();
+  volumeFader.setPointerCapture(event.pointerId);
+  setVolume(volumeAt(event.clientY));
+});
+volumeFader.addEventListener("pointermove", event => {
+  if (volumeFader.hasPointerCapture(event.pointerId)) setVolume(volumeAt(event.clientY));
+});
+volumeFader.addEventListener("dblclick", () => setVolume(defaultVolume));
+volumeFader.addEventListener("keydown", event => { volumeKey(event, true); });
+volumePanel.addEventListener("wheel", wheelVolume, { passive: false });
+volumePanel.addEventListener("keydown", event => {
+  if (event.key !== "Escape") return;
+  event.preventDefault();
+  event.stopPropagation();
+  showVolumePanel(false, true);
+});
+document.addEventListener("pointerdown", event => {
+  if (volumePanel.hasAttribute("hidden") || !(event.target instanceof Node)) return;
+  if (!volumePanel.contains(event.target) && !volumeButton.contains(event.target)) showVolumePanel(false);
+});
+showVolume();
+
 /**
  * The state before any animation is opened: an empty full neck in standard bass tuning. Fields with nothing to
  * show are blank but keep their space, so opening an animation fills them in without moving anything. The
@@ -351,6 +460,8 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
     status.textContent = "Playback finished.";
   });
   player.setMetronome(metronomeOn);
+  player.setVolume(volumeGain(loadVolume()));
+  volumeTarget = player;
   const { timing } = passage;
 
   // How the metronome clicks for this animation, as the player last set it.

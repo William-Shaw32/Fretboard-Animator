@@ -207,6 +207,9 @@ export class PassagePlayer {
   private pausedAt = 0;
   private playRequest = 0;
   private metronome = false;
+  /** The instruments' gain, 0 to 2 (+6 dB). The metronome doesn't pass through it. */
+  private volume = 1;
+  private output?: GainNode;
   private clickSettings: MetronomeSettings = defaultMetronome;
   private rendering?: Promise<void>;
   private disposed = false;
@@ -291,6 +294,17 @@ export class PassagePlayer {
     }
   }
 
+  /** Sets the instruments' gain (0 to 2) without interrupting playback. The metronome keeps its own. */
+  setVolume(gain: number): void {
+    this.volume = Math.max(0, Math.min(2, gain));
+    const context = this.context;
+    if (!this.output || !context) return;
+    // A short glide, so dragging the fader doesn't click.
+    const now = context.currentTime;
+    this.output.gain.cancelAndHoldAtTime(now);
+    this.output.gain.setTargetAtTime(this.volume, now, 0.015);
+  }
+
   /** Changes how the metronome clicks. While playing, the new clicks take over at the current position. */
   setClickSettings(settings: MetronomeSettings): void {
     this.clickSettings = settings;
@@ -310,6 +324,7 @@ export class PassagePlayer {
     this.pause();
     const context = this.context;
     this.context = undefined;
+    this.output = undefined;
     this.buffer = undefined;
     this.clickBuffer = undefined;
     if (context) void context.close().catch(error => console.error("Could not close the audio device.", error));
@@ -319,7 +334,7 @@ export class PassagePlayer {
     const source = context.createBufferSource();
     const gain = context.createGain();
     source.buffer = buffer;
-    source.connect(gain).connect(context.destination);
+    source.connect(gain).connect(this.instrumentOutput(context));
     const startedAt = context.currentTime;
     gain.gain.setValueAtTime(0, startedAt);
     gain.gain.linearRampToValueAtTime(1, startedAt + 0.008);
@@ -336,6 +351,16 @@ export class PassagePlayer {
     this.voice = voice;
     // Once the click track exists, start it with every voice so toggling it is instant.
     if (this.metronome || this.clickBuffer) this.startClicks(context, voice, startedAt);
+  }
+
+  /** The instruments' volume stage, shared by every voice on this context. */
+  private instrumentOutput(context: AudioContext): GainNode {
+    if (!this.output) {
+      this.output = context.createGain();
+      this.output.gain.value = this.volume;
+      this.output.connect(context.destination);
+    }
+    return this.output;
   }
 
   private startClicks(context: AudioContext, voice: Voice, when: number): void {
