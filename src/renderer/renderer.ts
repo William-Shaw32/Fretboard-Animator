@@ -22,6 +22,20 @@ function required<T extends HTMLElement>(id: string): T {
   return element as T;
 }
 
+// The section, then the recording range. The range keeps its leading dot, so a wrap moves both to the next line.
+function showRange(section?: string, range?: string): void {
+  const element = document.getElementById("piece-range");
+  if (!element) return;
+  element.replaceChildren();
+  if (section) element.append(section);
+  if (range) {
+    const time = document.createElement("span");
+    time.className = "piece-range-time";
+    time.textContent = section ? `· ${range}` : range;
+    element.append(...(section ? [" ", time] : [time]));
+  }
+}
+
 function updateText(id: string, value: string): void {
   const element = document.getElementById(id);
   if (element) element.textContent = value;
@@ -321,7 +335,7 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
   updateText("piece-title", passage.title);
   updateText("piece-credit", passage.artist);
   const instrument = passage.performer ? `${passage.performer} on ${passage.instrument.toLowerCase()}` : passage.instrument;
-  updateText("piece-range", [passage.section, passage.recordingRange].filter(Boolean).join(" · "));
+  showRange(passage.section, passage.recordingRange);
   showInstrument(passage.instrument);
   const recordedNames = tuningNames(recorded.tuning);
   const currentNames = tuningNames(passage.tuning);

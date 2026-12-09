@@ -133,6 +133,9 @@ h1, h2, p, dl, dd { margin: 0; }
   font-variant-numeric: tabular-nums;
 }
 
+/* The recording range and the dot before it wrap as one, never leaving the dot at a line's end. */
+.piece-range-time { white-space: nowrap; }
+
 .player {
   border: 1px solid var(--panel-edge);
   border-radius: 18px;
@@ -791,7 +794,8 @@ h1, h2, p, dl, dd { margin: 0; }
 
 .playback-readouts {
   display: flex;
-  flex: 1 1 min(100%, 396px);
+  /* Reserve only the readouts' own width, so they share the row with the controls until it's too narrow. */
+  flex: 1 1 auto;
   justify-content: flex-end;
   min-width: 0;
   gap: clamp(10px, 1.1vw, 18px);
