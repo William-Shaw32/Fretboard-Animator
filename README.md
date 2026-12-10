@@ -2,7 +2,9 @@
 
 ChatGPT/Codex uses the included workflow to search the web for scores and tablature, compare sources, and translate the evidence into versioned animation JSON. Open the result in Fretboard Animator, an offline guitar and bass player that synchronizes fretboard highlights and synthesized audio.
 
-![The local player highlights F-sharp on the bass fretboard while the original four-bar study Lantern Steps plays at 120 BPM.](docs/images/lantern-steps.png)
+![Fretboard Animator highlights E at the seventh fret of the A string during playback.](docs/images/moonage-daydream.png)
+
+*The first chorus of "Moonage Daydream" by David Bowie, with Trevor Bolder on bass.*
 
 ## From score evidence to playback
 
@@ -23,4 +25,4 @@ npm.cmd start
 
 The VS Code build task (Ctrl+Shift+B) also launches the app. Run `npm.cmd test` to build both TypeScript targets and execute the Node test suite. A fresh local library starts empty.
 
-To try the screenshot’s original study, build the project, then run `Get-Content -Raw examples/lantern-steps-v1.json | npm.cmd run --silent library:save` in PowerShell. Select **Lantern Steps** in the player’s library.
+To try the original [Lantern Steps](examples/lantern-steps-v1.json) study, build the project, then run `Get-Content -Raw examples/lantern-steps-v1.json | npm.cmd run --silent library:save` in PowerShell. Select **Lantern Steps** in the player’s library.
