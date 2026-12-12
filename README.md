@@ -17,8 +17,6 @@ The workflow allows agents such as Codex and Claude to create an animation from 
 3. Scripts check the animation data against the evidence collected during research. The player also checks that the data conforms to the specification.
 4. The agent saves the animation to a SQLite database, where it can be opened and played back. If something sounds wrong, the user can ask the agent to revisit the sources and correct the animation.
 
-The checks help catch errors in the conversion, but they cannot establish whether the agent read a score correctly in the first place. Human review is still needed when there is doubt about what was played.
-
 ## How the tool is built
 
 The player is written in TypeScript using Electron. It reads the animation data and handles the fretboard display, timing and audio synthesis. Once an animation is saved, the player can run offline without an AI model.
