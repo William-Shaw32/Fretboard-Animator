@@ -17,12 +17,6 @@ The workflow allows agents such as Codex and Claude to create an animation from 
 3. Scripts check the animation data against the evidence collected during research. The player also checks that the data conforms to the specification.
 4. The agent saves the animation to a SQLite database, where it can be opened and played back. If something sounds wrong, the user can ask the agent to revisit the sources and correct the animation.
 
-## How the research process improves
-
-Before researching a song, the agent consults a [research guide](docs/research-guide.md) that explains how to find scores, compare sources and verify the results. The guide is developed by the AI agents themselves through experimentation as they work on songs. When an agent discovers a better way to find or interpret a score, it can update the guide so future sessions can use what it learned. When an animation contains an error, the agent records what went wrong in the [research error log](docs/research-error-log.md) and updates the guide where needed.
-
-This allows the agents to build on the results of previous attempts instead of having to rediscover what works each time.
-
 ## How the tool is built
 
 The player is written in TypeScript using Electron. It reads the animation data and handles the fretboard display, timing and audio synthesis. Once an animation is saved, the player can run offline without an AI model.
@@ -35,3 +29,9 @@ The main documents are:
 - [JSON specification](docs/json-specification/json-specification-v3.md): how notes, rhythm, tuning, tempo and other musical information are represented.
 - [Database guide](docs/local-animation-database-guide.md): how the agent saves, retrieves and updates animations.
 - [Agent skills](.agents/skills): instructions for creating and reviewing animations.
+
+## How the research process improves
+
+Before researching a song, the agent consults the [research guide](docs/research-guide.md) that explains how to find scores, compare sources and verify the results. The guide is developed by the AI agents themselves through experimentation as they work on songs. When an agent discovers a better way to find or interpret a score, it can update the guide so future sessions can use what it learned. When an animation contains an error, the agent records what went wrong in the [research error log](docs/research-error-log.md) and updates the guide where needed.
+
+This allows the agents to build on the results of previous attempts instead of having to rediscover what works each time.
