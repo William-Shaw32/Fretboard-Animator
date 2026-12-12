@@ -21,8 +21,6 @@ The workflow allows agents such as Codex and Claude to create an animation from 
 
 Before researching a song, the agent consults a [research guide](docs/research-guide.md) that explains how to find scores, compare sources and verify the results. The guide is developed by the AI agents themselves through experimentation as they work on songs. When an agent discovers a better way to find or interpret a score, it can update the guide so future sessions can use what it learned. When an animation contains an error, the agent records what went wrong in the [research error log](docs/research-error-log.md) and updates the guide where needed.
 
-For example, early attempts relied on tablature that showed which notes to play but not how long to hold them. The agents learned to look for sources that include rhythm and to compare the note lengths and rests across transcriptions. These steps became part of the research guide.
-
 This allows the agents to build on the results of previous attempts instead of having to rediscover what works each time.
 
 ## How the tool is built
