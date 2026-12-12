@@ -23,6 +23,14 @@ The player is written in TypeScript using Electron. It reads the animation data 
 
 The agent works separately from the player. The repository includes skills, guides and command-line tools so the agent can follow the same process each time without needing to be told how to research a song, check its work or interact with the database.
 
+## How the research process improves
+
+The research guide is developed by the AI agents themselves as they work on songs. When an agent discovers a better way to find or interpret a score, it can update the guide so future sessions can use what it learned. When an animation contains an error, the agent records what went wrong in the [research error log](docs/research-error-log.md) and updates the guide where needed.
+
+For example, early attempts relied on tablature that showed which notes to play but not how long to hold them. The agents learned to look for sources that include rhythm and to compare the note lengths and rests across transcriptions. These steps became part of the research guide.
+
+This allows the agents to build on the results of previous attempts instead of having to rediscover what works each time.
+
 The main documents are:
 
 - [Research guide](docs/research-guide.md): how the agent finds and compares sources, and what to do when they disagree.
