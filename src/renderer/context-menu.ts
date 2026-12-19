@@ -5,6 +5,8 @@ export interface MenuItem {
   enabled: boolean;
   /** Draws a line above the item, to set apart one that acts on more than what was right-clicked. */
   separated?: boolean;
+  /** For a menu of choices, whether this is the current one: it shows a check and gets focus when the menu opens. */
+  checked?: boolean;
   run(): void;
 }
 
@@ -14,10 +16,19 @@ export interface ContextMenuOptions {
   /** Where to open the menu, in window coordinates. It moves to stay on screen. */
   x: number;
   y: number;
+  /** Puts the menu's right edge at `x` rather than its left edge, for a menu dropping from a right-hand button. */
+  alignRight?: boolean;
   /** Closes the menu when aborted, such as when the animation it belongs to is closed. */
   signal: AbortSignal;
   /** Gets focus back when the menu is closed from the keyboard. */
   returnFocus?: HTMLElement;
+  /**
+   * The button the menu drops down from, if any. Pressing it doesn't count as a click elsewhere, so it can close
+   * the menu itself, and it's marked as expanded while the menu is open.
+   */
+  anchor?: HTMLElement;
+  /** Called once when the menu closes, however it closes. */
+  onClose?(): void;
 }
 
 /**
@@ -34,10 +45,14 @@ export function openContextMenu(options: ContextMenuOptions): () => void {
     if (dismiss.signal.aborted) return;
     dismiss.abort();
     menu.remove();
+    options.anchor?.setAttribute("aria-expanded", "false");
+    options.onClose?.();
     if (refocus) options.returnFocus?.focus({ preventScroll: true });
   };
 
-  const entries = options.items.map(({ text, hint, enabled, separated, run }) => {
+  const choices = options.items.some(item => item.checked !== undefined);
+  if (choices) menu.classList.add("context-menu-choices");
+  const entries = options.items.map(({ text, hint, enabled, separated, checked, run }) => {
     if (separated) {
       const line = document.createElement("div");
       line.className = "context-menu-separator";
@@ -47,9 +62,18 @@ export function openContextMenu(options: ContextMenuOptions): () => void {
     const item = document.createElement("button");
     item.type = "button";
     item.className = "context-menu-item";
-    item.setAttribute("role", "menuitem");
+    item.setAttribute("role", checked === undefined ? "menuitem" : "menuitemradio");
+    if (checked !== undefined) {
+      item.setAttribute("aria-checked", String(checked));
+      const mark = document.createElement("span");
+      mark.className = "context-menu-check";
+      mark.setAttribute("aria-hidden", "true");
+      mark.textContent = checked ? "✓" : "";
+      item.append(mark);
+    }
     item.disabled = !enabled;
     const name = document.createElement("span");
+    name.className = "context-menu-text";
     name.textContent = text;
     item.append(name);
     if (hint) {
@@ -77,7 +101,8 @@ export function openContextMenu(options: ContextMenuOptions): () => void {
     event.stopPropagation();
   }, { signal: dismiss.signal });
   const outside = (event: Event): void => {
-    if (!menu.contains(event.target as Node)) close(false);
+    const target = event.target as Node;
+    if (!menu.contains(target) && !options.anchor?.contains(target)) close(false);
   };
   document.addEventListener("pointerdown", outside, { capture: true, signal: dismiss.signal });
   window.addEventListener("blur", () => close(false), { signal: dismiss.signal });
@@ -85,13 +110,15 @@ export function openContextMenu(options: ContextMenuOptions): () => void {
   options.signal.addEventListener("abort", () => close(false), { signal: dismiss.signal });
 
   document.body.append(menu);
+  options.anchor?.setAttribute("aria-expanded", "true");
   // Keep the menu on screen.
   const { width, height } = menu.getBoundingClientRect();
   const { x, y } = options;
-  menu.style.left = `${Math.max(4, Math.min(x, innerWidth - width - 4))}px`;
+  const left = options.alignRight ? x - width : x;
+  menu.style.left = `${Math.max(4, Math.min(left, innerWidth - width - 4))}px`;
   menu.style.top = `${y + height + 4 > innerHeight ? Math.max(4, y - height) : y}px`;
   // With nothing enabled, focus the menu itself so the keyboard can still close it.
-  const first = entries.find(item => !item.disabled);
+  const first = entries.find((item, index) => !item.disabled && options.items[index].checked) ?? entries.find(item => !item.disabled);
   if (first) first.focus();
   else {
     menu.tabIndex = -1;

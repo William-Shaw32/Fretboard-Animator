@@ -226,6 +226,69 @@ h1, h2, p, dl, dd { margin: 0; }
   box-shadow: 0 1px 2px #0008;
 }
 
+/* The fretboard's own settings: how the notes are labelled and how much of the neck shows. Each is a button that
+   drops down a menu of its choices, sized to its longest choice so it doesn't change width when switched. */
+.board-menus {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.board-menu-button {
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 9px 4px 10px;
+  border: 1px solid #373737;
+  border-radius: 9px;
+  color: var(--paper);
+  background: #161616;
+  font-size: 12px;
+  white-space: nowrap;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.board-menu-button:hover:not(:disabled), .board-menu-button[aria-expanded="true"] {
+  background: #222;
+  border-color: #474747;
+}
+
+.board-menu-button:disabled { color: var(--muted); }
+
+/* Every choice's name sits in the same cell, so the widest sets the width, and only the current one shows. */
+.board-menu-value, .label-icon, .view-icon { display: grid; }
+.board-menu-value > *, .label-icon > *, .view-icon > * { grid-area: 1 / 1; }
+.board-menu-value > *, .label-icon > *, .view-icon > * { visibility: hidden; }
+.board-menu-button[data-current="notes"] [data-for="notes"],
+.board-menu-button[data-current="intervals"] [data-for="intervals"],
+.board-menu-button[data-current="blank"] [data-for="blank"],
+.board-menu-button[data-current="fit"] [data-for="fit"],
+.board-menu-button[data-current="full"] [data-for="full"] { visibility: visible; }
+.board-menu-value > * { text-align: left; }
+
+/* A small note badge, like the ones on the fretboard. */
+.label-icon {
+  width: 16px;
+  height: 16px;
+  place-items: center;
+  border-radius: 50%;
+  color: #171717;
+  background: #e6e6e6;
+  font-size: 8.5px;
+  font-weight: 750;
+  line-height: 1;
+}
+
+.board-menu-button:disabled .label-icon { background: #777; }
+.board-menu-chevron { color: var(--muted); }
+
+.context-menu-choices .context-menu-item { justify-content: flex-start; gap: 8px; }
+.context-menu-check { width: 12px; flex: none; color: var(--paper); font-size: 12px; }
+.context-menu-choices .context-menu-hint { margin-left: auto; padding-left: 14px; }
+.context-menu-choices { min-width: 0; }
+
 .board-mount {
   position: relative;
   isolation: isolate;

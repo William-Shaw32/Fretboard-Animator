@@ -225,3 +225,41 @@ export function keySignatureEffort(tonic: string, mode?: KeyMode): number {
   return (mode ? scaleSteps[mode] : scaleSteps.major)
     .reduce((sum, step, degree) => sum + spellingEffort(pitchOnLetter((root + step) % 12, (first + degree) % 7)), 0);
 }
+
+/** The pitch class and letter of a note name with any number of sharps or flats, such as "F♯", "B♭♭", or "C𝄪". */
+function readName(name: string): { letter: number; pitch: number } {
+  const letter = letters.indexOf(name[0]);
+  let alteration = 0;
+  for (const symbol of name.slice(1)) {
+    alteration += symbol === "♯" ? 1 : symbol === "♭" ? -1 : symbol === "𝄪" ? 2 : symbol === "𝄫" ? -2 : 0;
+  }
+  return { letter, pitch: (naturalPitches[letter] + alteration + 120) % 12 };
+}
+
+// Semitones in the major or perfect interval for each letter distance: unison, 2nd, 3rd, 4th, 5th, 6th, 7th.
+const plainIntervals = [0, 2, 4, 5, 7, 9, 11];
+const perfectIntervals = new Set([0, 3, 4]);
+
+/**
+ * Names a note by its interval above a key's tonic, within one octave, as players label degrees: R for the root,
+ * then P for perfect, M and m for major and minor, and A and d for augmented and diminished (AA and dd for
+ * doubly so). The quality follows the note's spelling, so over C, F♯ is A4 and G♭ is d5, and D♯ is A2 where E♭
+ * is m3.
+ */
+export function intervalName(note: string, tonic: string): string {
+  const from = readName(tonic);
+  const to = readName(note);
+  const span = (to.letter - from.letter + 7) % 7;
+  const semitones = (to.pitch - from.pitch + 12) % 12;
+  // How far the note is from the major or perfect interval, from -6 to 5 so a wrap past the octave counts back.
+  const offset = (semitones - plainIntervals[span] + 18) % 12 - 6;
+  const number = span + 1;
+  if (span === 0 && offset === 0) return "R";
+  let quality: string;
+  if (perfectIntervals.has(span)) {
+    quality = offset === 0 ? "P" : offset > 0 ? "A".repeat(offset) : "d".repeat(-offset);
+  } else {
+    quality = offset === 0 ? "M" : offset === -1 ? "m" : offset > 0 ? "A".repeat(offset) : "d".repeat(-offset - 1);
+  }
+  return quality + number;
+}

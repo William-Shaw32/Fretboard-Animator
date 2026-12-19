@@ -9,7 +9,7 @@ import { describeLoop, gridUnitAt, loadLoop, saveLoop, sectionsRange, type LoopR
 import {
   loadMetronomeSettings, maxAccentEvery, readClickAccent, readClickSpacing, saveMetronomeSettings,
 } from "./metronome-settings.js";
-import { createNoteSpeller, spellTuning } from "./note-spelling.js";
+import { createNoteSpeller, intervalName, spellTuning } from "./note-spelling.js";
 import { stepNote, stepSpan } from "./note-step.js";
 import { keyMarkerAt, noteAt, readPassageJson, type Passage, type TimedNote } from "./score.js";
 import { mountSectionStrip, type SectionStrip } from "./section-strip.js";
@@ -72,6 +72,11 @@ const playerFretCount = 20;
 let metronomeOn = false;
 // The whole neck until the player picks "Fit to animation".
 let viewMode: FretboardMode = "full";
+// What the note badges show: the notes' names, their intervals above the key's tonic, or nothing. Names at each
+// launch.
+type LabelMode = "notes" | "intervals" | "blank";
+const labelNames: Record<LabelMode, string> = { notes: "note names", intervals: "degrees", blank: "blank" };
+let labelMode: LabelMode = "notes";
 // Undo for the open animation's edits. It survives the reload after a tempo change, and starts empty for each
 // animation opened from the library.
 let history = new EditHistory();
@@ -361,6 +366,78 @@ document.addEventListener("pointerdown", event => {
 });
 showVolume();
 
+// The fretboard's own settings, in the header: the labels menu, then the view menu. Like the view, the labels are
+// a way of reading the fretboard, not part of a song, so they stay as the player left them across animations.
+const labelsButton = required<HTMLButtonElement>("labels-button");
+const viewButton = required<HTMLButtonElement>("view-button");
+/** How the open animation (or the empty neck) applies the fretboard settings. */
+let boardControl: {
+  setView(mode: FretboardMode): void;
+  setLabels(mode: LabelMode): void;
+  /** Whether "Fit to animation" applies, which it doesn't with no animation open. */
+  canFit: boolean;
+  /** Whether the animation names a tonal center anywhere, which intervals are counted from. */
+  hasKey: boolean;
+  signal: AbortSignal;
+} | undefined;
+let closeBoardMenu: (() => void) | undefined;
+let boardMenuFor: HTMLButtonElement | undefined;
+
+function showBoardMenus(): void {
+  const labels = shownLabels();
+  labelsButton.dataset.current = labels;
+  labelsButton.disabled = !boardControl;
+  labelsButton.title = "Note labels";
+  labelsButton.setAttribute("aria-label", `Note labels: ${labelNames[labels]}`);
+  viewButton.dataset.current = viewMode;
+  viewButton.disabled = !boardControl;
+  viewButton.title = "Fretboard view";
+  viewButton.setAttribute("aria-label", `Fretboard view: ${viewMode === "fit" ? "fit to animation" : "full fretboard"}`);
+}
+
+/**
+ * The labels the badges show. Degrees are counted from the key, so an animation with no researched tonal center
+ * shows names in their place, and the player's choice comes back with the next animation that has one.
+ */
+function shownLabels(): LabelMode {
+  return labelMode === "intervals" && !(boardControl?.hasKey ?? true) ? "notes" : labelMode;
+}
+
+/** Drops a menu of choices down from a header button, or closes it if it's already open. */
+function openBoardMenu(button: HTMLButtonElement, label: string, items: MenuItem[], alignRight: boolean): void {
+  // Pressing a menu's own button again closes it. Pressing the other one switches menus.
+  const wasOpen = boardMenuFor === button;
+  closeBoardMenu?.();
+  if (wasOpen) return;
+  if (!boardControl) return;
+  const box = button.getBoundingClientRect();
+  closeBoardMenu = openContextMenu({
+    label, items, x: alignRight ? box.right : box.left, y: box.bottom + 4, alignRight, signal: boardControl.signal,
+    returnFocus: button, anchor: button, onClose: () => {
+      closeBoardMenu = undefined;
+      boardMenuFor = undefined;
+    },
+  });
+  boardMenuFor = button;
+}
+
+labelsButton.addEventListener("click", () => {
+  const hasKey = boardControl?.hasKey ?? true;
+  const labels = shownLabels();
+  openBoardMenu(labelsButton, "Note labels", [
+    { text: "Notes", hint: "C E♭ G", checked: labels === "notes", enabled: true, run: () => boardControl?.setLabels("notes") },
+    {
+      text: "Degrees", hint: hasKey ? "R m3 P5" : "No key", checked: labels === "intervals", enabled: hasKey,
+      run: () => boardControl?.setLabels("intervals"),
+    },
+    { text: "Blank", checked: labels === "blank", enabled: true, run: () => boardControl?.setLabels("blank") },
+  ], false);
+});
+viewButton.addEventListener("click", () => openBoardMenu(viewButton, "Fretboard view", [
+  { text: "Fit to animation", checked: viewMode === "fit", enabled: boardControl?.canFit ?? false, run: () => boardControl?.setView("fit") },
+  { text: "Full fretboard", checked: viewMode === "full", enabled: true, run: () => boardControl?.setView("full") },
+], true));
+
 const speedButton = required<HTMLButtonElement>("speed-button");
 const speedPanel = required("speed-panel");
 const speedSlider = required("speed-slider");
@@ -504,8 +581,6 @@ document.addEventListener("pointerdown", event => {
 function mountEmpty(): () => void {
   const canvas = required<HTMLCanvasElement>("fretboard");
   const player = required("player");
-  const fitButton = required<HTMLButtonElement>("fit-button");
-  const fullButton = required<HTMLButtonElement>("full-button");
   const metronomeButton = required<HTMLButtonElement>("metronome-button");
   const tempoInput = required<HTMLInputElement>("tempo-field");
   const status = required("transport-status");
@@ -537,10 +612,18 @@ function mountEmpty(): () => void {
   tuning = undefined;
   showTuningOptions(false);
   tuningButton.hidden = true;
-  fitButton.disabled = true;
-  fitButton.setAttribute("aria-pressed", "false");
-  fullButton.disabled = false;
-  fullButton.setAttribute("aria-pressed", "true");
+  // The empty neck is always the full one. The labels can be chosen ahead of time.
+  boardControl = {
+    setView: () => {},
+    setLabels: mode => {
+      labelMode = mode;
+      showBoardMenus();
+    },
+    canFit: false,
+    hasKey: true,
+    signal: listeners.signal,
+  };
+  showBoardMenus();
   metronomeButton.disabled = false;
   metronomeButton.style.setProperty("--beat", String(metronomeOn ? 1 : 0));
   showMetronome(metronomeButton);
@@ -622,8 +705,6 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
   const meterReadout = required("meter-readout");
   const keyReadout = required("key-readout");
   const status = required("transport-status");
-  const fitButton = required<HTMLButtonElement>("fit-button");
-  const fullButton = required<HTMLButtonElement>("full-button");
   const metronomeButton = required<HTMLButtonElement>("metronome-button");
   const tempoInput = required<HTMLInputElement>("tempo-field");
   const loopButton = required<HTMLButtonElement>("loop-button");
@@ -771,7 +852,7 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
     if (pieceDetail.textContent !== detail) pieceDetail.textContent = detail;
     strip?.update(position);
     const note = noteAt(passage, position);
-    const pitch = note && spellNote(note, key);
+    const pitch = note && noteLabel(note, key, true);
     let attack = 0;
     if (note && !reduceMotion.matches) {
       if (player.playing) attack = Math.max(0, 1 - (position - note.start) / attackSeconds);
@@ -909,7 +990,7 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
     const note = noteAt(passage, span.start);
     if (note) {
       const { bar, beat } = describeTick(passage, timing.tickAtSeconds(span.start));
-      announce(`${spellNote(note, keyMarkerAt(passage, span.start)) ?? note.pitch}, bar ${bar} beat ${beat}.`);
+      announce(`${noteLabel(note, keyMarkerAt(passage, span.start))}, bar ${bar} beat ${beat}.`);
     }
     void soundStep(span.start, span.end);
   }
@@ -1061,8 +1142,27 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
     viewMode = mode;
     view.setMode(mode);
     canvas.dataset.view = mode;
-    fitButton.setAttribute("aria-pressed", String(mode === "fit"));
-    fullButton.setAttribute("aria-pressed", String(mode === "full"));
+    showBoardMenus();
+  }
+
+  // Degrees are counted from the tonic of the key at each note, so they need a researched tonal center.
+  const hasKey = passage.keys.some(key => key.tonic !== null);
+
+  /**
+   * A note's label: its name, or in Degrees its interval above the tonic, where the key names one. Blank badges
+   * still have a name for screen readers, so `forBadge` leaves it out only from the fretboard.
+   */
+  function noteLabel(note: TimedNote, key: ReturnType<typeof keyMarkerAt>, forBadge = false): string {
+    if (forBadge && labelMode === "blank") return "";
+    const name = spellNote(note, key) ?? note.pitch;
+    return labelMode === "intervals" && key?.tonic ? intervalName(name, key.tonic) : name;
+  }
+
+  function setLabels(mode: LabelMode): void {
+    labelMode = mode;
+    showBoardMenus();
+    announce({ notes: "Showing note names.", intervals: "Showing degrees from the root.", blank: "Note labels blank." }[mode]);
+    refresh();
   }
 
   /**
@@ -1172,8 +1272,6 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
     seek(0);
     announce("Start of the song.");
   }, { signal });
-  fitButton.addEventListener("click", () => setView("fit"), { signal });
-  fullButton.addEventListener("click", () => setView("full"), { signal });
   metronomeButton.addEventListener("click", toggleMetronome, { signal });
   loopButton.addEventListener("click", toggleLoop, { signal });
   loopButton.addEventListener("contextmenu", event => {
@@ -1280,8 +1378,7 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
       }
     }, { signal });
   }
-  fitButton.disabled = false;
-  fullButton.disabled = false;
+  boardControl = { setView, setLabels, canFit: true, hasKey, signal };
   metronomeButton.disabled = false;
   loopButton.disabled = false;
   speedControl = {
