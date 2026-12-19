@@ -901,6 +901,9 @@ h1, h2, p, dl, dd { margin: 0; }
 .metronome-volume:hover::-webkit-slider-thumb, .metronome-volume:active::-webkit-slider-thumb { background: #fff; }
 .metronome-volume:focus-visible { outline: 2px solid #ffffffb0; outline-offset: 3px; border-radius: 4px; }
 
+/* A little more room between moving through the song (Play, Go to start) and the practice controls. */
+.loop-button { margin-left: 6px; }
+
 .loop-button[aria-pressed="true"] {
   color: #141414;
   background: #dcdcdc;
@@ -1026,6 +1029,148 @@ h1, h2, p, dl, dd { margin: 0; }
 }
 
 .volume-fader:hover .volume-thumb, .volume-fader:active .volume-thumb { background: #fff; }
+
+/*
+ * The Speed button, a practice control like Loop and the metronome: a speedometer whose needle points at the
+ * speed, with the percentage small beneath it. A click opens its slider.
+ */
+.speed-group { position: relative; flex: 0 0 auto; }
+
+.speed-button {
+  --fraction: .6;
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 1px solid #414141;
+  border-radius: 9px;
+  color: #e4e4e4;
+  background: #272727;
+  box-shadow: 0 1px 0 #ffffff0a inset;
+  transition: background-color 120ms ease, border-color 120ms ease, transform 120ms ease;
+}
+
+.speed-button:hover:not(:disabled) { background: #353535; border-color: #575757; }
+.speed-button:active:not(:disabled) { transform: translateY(1px); }
+.speed-button:focus-visible { outline: 2px solid #ffffffb0; outline-offset: 2px; }
+
+.speed-icon { overflow: visible; }
+
+/* The needle sweeps from far left at 25% to far right at 150%. */
+.speed-needle {
+  transform-box: view-box;
+  transform-origin: 10px 11.5px;
+  rotate: calc(-90deg + var(--fraction) * 180deg);
+  transition: rotate 160ms ease;
+}
+
+.speed-percent {
+  font-size: 9.5px;
+  font-weight: 650;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.1px;
+}
+
+.speed-panel {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  z-index: 20;
+  width: 272px;
+  box-sizing: border-box;
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 15px 18px 20px;
+  translate: -50% 0;
+  border: 1px solid #3c3c3c;
+  border-radius: 16px;
+  background: #222;
+  box-shadow: 0 12px 34px #000b;
+}
+
+.speed-panel[hidden] { display: none; }
+
+.speed-value {
+  color: #f5f5f5;
+  font-size: 18px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.speed-reset {
+  position: absolute;
+  top: 11px;
+  right: 11px;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: #a9a9a9;
+}
+
+.speed-reset:hover:not(:disabled) { background: #2f2f2f; color: #f5f5f5; }
+.speed-reset:disabled { opacity: .35; }
+
+/* A wide track with a large round thumb; --fraction runs from 0 at 25% to 1 at 150%. */
+.speed-slider {
+  --fraction: .6;
+  --radius: 16px;
+  position: relative;
+  width: 100%;
+  height: 32px;
+  border-radius: var(--radius);
+  background: #3a3a3a;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.speed-slider:focus-visible { outline: 2px solid #ffffffb0; outline-offset: 3px; }
+
+.speed-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(2 * var(--radius) + var(--fraction) * (100% - 2 * var(--radius)));
+  border-radius: var(--radius);
+  background: #6e6e6e;
+}
+
+.speed-mark {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--radius) + var(--fraction) * (100% - 2 * var(--radius)));
+  width: 4px;
+  height: 4px;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: #ffffff6b;
+  pointer-events: none;
+}
+
+/* Full speed's mark is a little bigger and brighter, so it's easy to find. */
+.speed-mark-full { width: 6px; height: 6px; background: #ffffffc4; }
+
+.speed-thumb {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--radius) + var(--fraction) * (100% - 2 * var(--radius)));
+  width: 36px;
+  height: 36px;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: #f5f5f5;
+  box-shadow: 0 2px 8px #000a;
+  pointer-events: none;
+}
+
+.speed-slider:hover .speed-thumb, .speed-slider:active .speed-thumb { background: #fff; }
 
 .readout-group {
   min-width: 0;
@@ -1341,26 +1486,32 @@ h1, h2, p, dl, dd { margin: 0; }
 }
 
 /*
- * When the transport row is tight, the Metronome button keeps its icon and light, Play gets narrower, and at the
- * narrowest the buttons and readouts close up and Play shows just its icon, so the readouts and the volume control
- * stay on one line with the controls.
+ * When the transport row is tight, the Metronome button keeps its icon and light, Play gets narrower, then the
+ * buttons and readouts close up and Play shows just its icon, and at the narrowest the BPM unit goes, so the
+ * readouts and the volume control stay on one line with the controls.
  */
-@container transport (max-width: 775px) {
+@container transport (max-width: 830px) {
   .metronome-label { display: none; }
   .metronome-button { gap: 6px; padding: 0 9px; }
 }
 
-@container transport (max-width: 690px) {
+@container transport (max-width: 720px) {
   .play-button { min-width: 77px; }
 }
 
-@container transport (max-width: 650px) {
+@container transport (max-width: 690px) {
   .play-button { min-width: 46px; padding: 0 12px; }
   #play-label { display: none; }
   .transport-bottom { gap: 10px; }
   .transport-controls { gap: 6px; }
-  .start-button, .loop-button, .volume-button { width: 38px; }
+  .start-button, .loop-button, .speed-button, .volume-button { width: 38px; }
   .measure-readout { min-width: 71px; }
+}
+
+@container transport (max-width: 600px) {
+  .tempo-unit { display: none; }
+  .transport-right, .playback-readouts { gap: 7px; }
+  .readout-group { padding-left: 7px; }
 }
 
 @media (max-width: 540px) {

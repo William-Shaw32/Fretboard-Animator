@@ -81,9 +81,10 @@ export function canClickEveryOtherBeat(passage: Passage): boolean {
 const maxAudioBufferBytes = 512 * 1024 * 1024;
 const clickSeconds = 0.045;
 
-function createPassageBuffer(context: BaseAudioContext, passage: Passage): AudioBuffer {
+/** A buffer for the whole passage, played at `speed` (1 is the song's own tempo, 0.5 half as fast). */
+function createPassageBuffer(context: BaseAudioContext, passage: Passage, speed: number): AudioBuffer {
   const rate = context.sampleRate;
-  const sampleCount = Math.ceil(passage.duration * rate);
+  const sampleCount = Math.ceil(passage.duration / speed * rate);
   if (sampleCount * Float32Array.BYTES_PER_ELEMENT > maxAudioBufferBytes) {
     throw new RangeError("This animation is too long for playback at the current audio sample rate.");
   }
@@ -135,10 +136,19 @@ export function writeClicks(samples: Float32Array, rate: number, clicks: readonl
   }
 }
 
-function renderClicks(context: BaseAudioContext, passage: Passage, settings: MetronomeSettings): AudioBuffer {
-  const buffer = createPassageBuffer(context, passage);
-  writeClicks(buffer.getChannelData(0), buffer.sampleRate, metronomeClicks(passage, settings));
+function renderClicks(context: BaseAudioContext, passage: Passage, settings: MetronomeSettings, speed: number): AudioBuffer {
+  const buffer = createPassageBuffer(context, passage, speed);
+  const clicks = metronomeClicks(passage, settings).map(click => ({ ...click, time: click.time / speed }));
+  writeClicks(buffer.getChannelData(0), buffer.sampleRate, clicks);
   return buffer;
+}
+
+/**
+ * The notes as played at a practice speed: each starts and ends later in proportion, at its own pitch, and
+ * decays as it does at full speed, so a slowed passage sounds like the same instrument played slower.
+ */
+export function notesAtSpeed(notes: Passage["notes"], speed: number): Passage["notes"] {
+  return speed === 1 ? notes : notes.map(note => ({ ...note, start: note.start / speed, end: note.end / speed }));
 }
 
 // Below this envelope level a note is inaudible (about -120 dB), so the rest of it is written as silence.
@@ -218,11 +228,12 @@ const renderSliceMs = 8;
 
 /** Renders the notes a slice at a time, reporting progress. Returns nothing if `cancelled` says to stop. */
 async function renderAudio(
-  context: BaseAudioContext, passage: Passage, onProgress: (fraction: number) => void, cancelled: () => boolean,
+  context: BaseAudioContext, passage: Passage, speed: number, onProgress: (fraction: number) => void, cancelled: () => boolean,
 ): Promise<AudioBuffer | undefined> {
-  const buffer = createPassageBuffer(context, passage);
+  const buffer = createPassageBuffer(context, passage, speed);
   const samples = buffer.getChannelData(0);
-  const { notes, duration } = passage;
+  const notes = notesAtSpeed(passage.notes, speed);
+  const duration = passage.duration / speed;
   let index = 0;
   while (index < notes.length) {
     const sliceEnd = performance.now() + renderSliceMs;
@@ -255,6 +266,13 @@ export class PassagePlayer {
   private clickOutput?: GainNode;
   private clickSettings: MetronomeSettings = defaultMetronome;
   private loop?: PlaybackLoop;
+  /**
+   * The practice speed, 1 for the song's own tempo. The buffers are rendered at it, so they run in "audio time",
+   * `1 / speed` times as long as the song. Positions outside the player stay in song time.
+   */
+  private speed = 1;
+  /** Bumped when the speed changes, so a render still in progress for the old speed is dropped. */
+  private renderGeneration = 0;
   private rendering?: Promise<void>;
   private disposed = false;
 
@@ -275,26 +293,55 @@ export class PassagePlayer {
    */
   prepare(onProgress: (fraction: number) => void = () => {}): Promise<void> {
     if (!this.needsRender) return Promise.resolve();
-    return this.rendering ??= this.render(onProgress).finally(() => { this.rendering = undefined; });
+    if (!this.rendering) {
+      // A render for an earlier speed may finish after this one starts, so only clear the one in progress.
+      const rendering: Promise<void> = this.render(onProgress).finally(() => {
+        if (this.rendering === rendering) this.rendering = undefined;
+      });
+      this.rendering = rendering;
+    }
+    return this.rendering;
   }
 
   private async render(onProgress: (fraction: number) => void): Promise<void> {
     const context = this.context ??= new AudioContext();
+    const generation = this.renderGeneration;
+    const stale = (): boolean => this.disposed || generation !== this.renderGeneration;
     if (!this.buffer) {
-      const buffer = await renderAudio(context, this.passage, onProgress, () => this.disposed);
-      if (!buffer) return;
+      const buffer = await renderAudio(context, this.passage, this.speed, onProgress, stale);
+      if (!buffer || stale()) return;
       this.buffer = buffer;
     }
-    if (this.metronome && !this.disposed) this.clickBuffer ??= renderClicks(context, this.passage, this.clickSettings);
+    if (this.metronome && !stale()) this.clickBuffer ??= renderClicks(context, this.passage, this.clickSettings, this.speed);
   }
 
+  /** Where playback is, in song time. */
   get position(): number {
     if (!this.voice || !this.context) return this.pausedAt;
-    return this.voicePosition(this.voice, this.context.currentTime);
+    return Math.min(this.passage.duration, this.audioPosition(this.voice, this.context.currentTime) * this.speed);
   }
 
-  private voicePosition(voice: Voice, time: number): number {
-    return Math.min(this.passage.duration, loopedPosition(voice.offset, time - voice.startedAt, voice.loop));
+  /** Where a voice has reached in its buffer at a context time, in audio time. */
+  private audioPosition(voice: Voice, time: number): number {
+    return loopedPosition(voice.offset, time - voice.startedAt, voice.loop);
+  }
+
+  /**
+   * Sets the practice speed, 1 for the song's own tempo. The audio has to be rendered again at the new speed, so
+   * playback stops at the current position; returns whether it was playing, for the caller to play again (which
+   * shows the render's progress on a long animation).
+   */
+  setSpeed(speed: number): boolean {
+    const next = Math.max(0.25, Math.min(1.5, speed));
+    if (next === this.speed) return false;
+    const wasPlaying = this.voice !== undefined;
+    this.pause();
+    this.speed = next;
+    this.renderGeneration++;
+    this.rendering = undefined;
+    this.buffer = undefined;
+    this.clickBuffer = undefined;
+    return wasPlaying;
   }
 
   /**
@@ -409,11 +456,11 @@ export class PassagePlayer {
     const startedAt = context.currentTime;
     gain.gain.setValueAtTime(0, startedAt);
     gain.gain.linearRampToValueAtTime(1, startedAt + 0.008);
-    const voice: Voice = { source, gain, startedAt, offset: this.pausedAt };
+    const voice: Voice = { source, gain, startedAt, offset: this.pausedAt / this.speed };
     // A voice that starts past the loop plays on to the end, as in a DAW.
     if (this.loop && this.pausedAt < this.loop.end) {
-      voice.loop = this.loop;
-      this.loopSource(source, this.loop);
+      voice.loop = { start: this.loop.start / this.speed, end: this.loop.end / this.speed };
+      this.loopSource(source, voice.loop);
       this.scheduleWraps(context, voice);
       voice.wrapTimer = setInterval(() => this.scheduleWraps(context, voice), wrapRefreshMs);
     }
@@ -425,7 +472,7 @@ export class PassagePlayer {
       this.pausedAt = this.passage.duration;
       this.onFinish();
     };
-    source.start(startedAt, this.pausedAt);
+    source.start(startedAt, voice.offset);
     this.voice = voice;
     // Once the click track exists, start it with every voice so toggling it is instant.
     if (this.metronome || this.clickBuffer) this.startClicks(context, voice, startedAt);
@@ -472,9 +519,9 @@ export class PassagePlayer {
   }
 
   private startClicks(context: AudioContext, voice: Voice, when: number): void {
-    const buffer = this.clickBuffer ??= renderClicks(context, this.passage, this.clickSettings);
+    const buffer = this.clickBuffer ??= renderClicks(context, this.passage, this.clickSettings, this.speed);
     // Both sources run on the context clock, so equal positions at equal times stay sample-aligned.
-    const offset = this.voicePosition(voice, when);
+    const offset = this.audioPosition(voice, when);
     if (offset >= buffer.duration) return;
     const source = context.createBufferSource();
     const gain = context.createGain();

@@ -15,6 +15,9 @@ import { mountSectionStrip, type SectionStrip } from "./section-strip.js";
 import { formatBpm, mountTempoField } from "./tempo-field.js";
 import { describeTick, meterLabel, mountTimeline, type Timeline } from "./timeline.js";
 import {
+  clampSpeed, defaultSpeed, loadSpeed, maxSpeed, minSpeed, saveSpeed, speedAtFraction, speedFraction, speedMarks, speedStep,
+} from "./speed.js";
+import {
   defaultMetronomeVolume, defaultVolume, describeVolume, loadMetronomeVolume, loadVolume, saveMetronomeVolume, saveVolume,
   volumeBigStep, volumeGain, volumeStep,
 } from "./volume.js";
@@ -357,6 +360,141 @@ document.addEventListener("pointerdown", event => {
 });
 showVolume();
 
+const speedButton = required<HTMLButtonElement>("speed-button");
+const speedPanel = required("speed-panel");
+const speedSlider = required("speed-slider");
+const speedReset = required<HTMLButtonElement>("speed-reset");
+const speedMenus = new AbortController();
+/** The open animation's speed and how to change it. The speed belongs to an animation, so it waits until one is open. */
+let speedControl: { speed: number; set(speed: number): void } | undefined;
+
+// Dots along the slider at 25, 50, 75, 100, 125, and 150%, set here because the page's security policy allows no
+// inline styles in the HTML.
+speedSlider.querySelector(".speed-thumb")?.before(...speedMarks.map(mark => {
+  const dot = document.createElement("span");
+  dot.className = mark === defaultSpeed ? "speed-mark speed-mark-full" : "speed-mark";
+  dot.style.setProperty("--fraction", String(speedFraction(mark)));
+  return dot;
+}));
+
+/** Shows a speed on the readout and the slider. While dragging, `pending` shows where the thumb is, not yet applied. */
+function showSpeed(pending?: number): void {
+  const speed = speedControl?.speed ?? defaultSpeed;
+  const shown = pending ?? speed;
+  const text = `${shown}%`;
+  required("speed-percent").textContent = `${speed}%`;
+  speedButton.style.setProperty("--fraction", speedFraction(speed).toFixed(4));
+  speedButton.setAttribute("aria-label", `Practice speed: ${speed}%`);
+  speedButton.title = speed === defaultSpeed ? "Practice speed" : `Practice speed: ${speed}% of the tempo. Right-click to reset.`;
+  speedSlider.style.setProperty("--fraction", speedFraction(shown).toFixed(4));
+  speedSlider.setAttribute("aria-valuenow", String(shown));
+  speedSlider.setAttribute("aria-valuetext", text);
+  required("speed-value").textContent = text;
+  speedReset.disabled = shown === defaultSpeed;
+}
+
+/** Applies a speed: the audio is rendered again at it, so it takes effect when a drag ends, not during it. */
+function setSpeed(value: number): void {
+  if (!speedControl) return;
+  const speed = clampSpeed(value);
+  if (speed !== speedControl.speed) speedControl.set(speed);
+  showSpeed();
+}
+
+function showSpeedPanel(open: boolean, returnFocus = false): void {
+  if (open && speedButton.disabled) return;
+  speedPanel.hidden = !open;
+  speedButton.setAttribute("aria-expanded", String(open));
+  if (open) {
+    showSpeed();
+    speedSlider.focus({ focusVisible: false } as FocusOptions);
+  } else if (returnFocus) speedButton.focus();
+}
+
+/** The speed under a point along the slider, snapped to a 5% step. */
+function speedAt(clientX: number): number {
+  const box = speedSlider.getBoundingClientRect();
+  const radius = box.height / 2;
+  return speedAtFraction((clientX - box.left - radius) / (box.width - 2 * radius));
+}
+
+speedButton.addEventListener("click", () => showSpeedPanel(speedPanel.hasAttribute("hidden")));
+speedButton.addEventListener("contextmenu", event => {
+  event.preventDefault();
+  if (!speedControl) return;
+  showSpeedPanel(false);
+  openContextMenu({
+    label: "Speed options",
+    items: [{ text: "Reset speed", hint: `${defaultSpeed}%`, enabled: speedControl.speed !== defaultSpeed, run: () => setSpeed(defaultSpeed) }],
+    x: event.clientX,
+    y: event.clientY,
+    signal: speedMenus.signal,
+    returnFocus: speedButton,
+  });
+});
+speedSlider.addEventListener("pointerdown", event => {
+  if (event.button !== 0 || !speedControl) return;
+  event.preventDefault();
+  speedSlider.focus({ focusVisible: false } as FocusOptions);
+  speedSlider.setPointerCapture(event.pointerId);
+  let pending = speedAt(event.clientX);
+  showSpeed(pending);
+  const drag = new AbortController();
+  speedSlider.addEventListener("pointermove", moveEvent => {
+    pending = speedAt(moveEvent.clientX);
+    showSpeed(pending);
+  }, { signal: drag.signal });
+  speedSlider.addEventListener("pointerup", () => {
+    drag.abort();
+    setSpeed(pending);
+  }, { signal: drag.signal });
+  speedSlider.addEventListener("pointercancel", () => {
+    drag.abort();
+    showSpeed();
+  }, { signal: drag.signal });
+});
+speedSlider.addEventListener("dblclick", () => setSpeed(defaultSpeed));
+speedSlider.addEventListener("keydown", event => {
+  if (!speedControl) return;
+  const steps: Record<string, number> = {
+    ArrowRight: speedStep, ArrowUp: speedStep, ArrowLeft: -speedStep, ArrowDown: -speedStep, PageUp: 25, PageDown: -25,
+  };
+  if (event.key in steps) setSpeed(speedControl.speed + steps[event.key]);
+  else if (event.key === "Home") setSpeed(minSpeed);
+  else if (event.key === "End") setSpeed(maxSpeed);
+  else return;
+  event.preventDefault();
+});
+// The wheel moves the thumb at once and applies the speed once it stops, so scrolling past a few steps renders once.
+let wheelSpeed: number | undefined;
+let wheelTimer: ReturnType<typeof setTimeout> | undefined;
+speedPanel.addEventListener("wheel", event => {
+  if (event.deltaY === 0 || !speedControl) return;
+  event.preventDefault();
+  wheelSpeed = clampSpeed((wheelSpeed ?? speedControl.speed) + (event.deltaY < 0 ? speedStep : -speedStep));
+  showSpeed(wheelSpeed);
+  clearTimeout(wheelTimer);
+  wheelTimer = setTimeout(() => {
+    const speed = wheelSpeed;
+    wheelSpeed = undefined;
+    if (speed !== undefined) setSpeed(speed);
+  }, 350);
+}, { passive: false });
+speedReset.addEventListener("click", () => {
+  setSpeed(defaultSpeed);
+  speedSlider.focus();
+});
+speedPanel.addEventListener("keydown", event => {
+  if (event.key !== "Escape") return;
+  event.preventDefault();
+  event.stopPropagation();
+  showSpeedPanel(false, true);
+});
+document.addEventListener("pointerdown", event => {
+  if (speedPanel.hasAttribute("hidden") || !(event.target instanceof Node)) return;
+  if (!speedPanel.contains(event.target) && !speedButton.contains(event.target)) showSpeedPanel(false);
+});
+
 /**
  * The state before any animation is opened: an empty full neck in standard bass tuning. Fields with nothing to
  * show are blank but keep their space, so opening an animation fills them in without moving anything. The
@@ -371,6 +509,11 @@ function mountEmpty(): () => void {
   const tempoInput = required<HTMLInputElement>("tempo-field");
   const status = required("transport-status");
   const listeners = new AbortController();
+  // The speed belongs to an animation too.
+  speedControl = undefined;
+  showSpeedPanel(false);
+  speedButton.disabled = true;
+  showSpeed();
   // A loop belongs to an animation, so it waits until one is open.
   const loopButton = required<HTMLButtonElement>("loop-button");
   loopButton.disabled = true;
@@ -520,6 +663,8 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
   player.setVolume(volumeGain(loadVolume()));
   player.setClickVolume(volumeGain(loadMetronomeVolume()));
   volumeTarget = player;
+  // The practice speed, as last set for this animation this session.
+  player.setSpeed(loadSpeed(identity) / 100);
   const { timing } = passage;
 
   // How the metronome clicks for this animation, as the player last set it.
@@ -1058,6 +1203,20 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
   fullButton.disabled = false;
   metronomeButton.disabled = false;
   loopButton.disabled = false;
+  speedControl = {
+    speed: loadSpeed(identity),
+    set(speed) {
+      this.speed = saveSpeed(identity, speed);
+      // Playing stops while the audio renders again at the new speed, then picks up where it was.
+      const wasPlaying = player.setSpeed(this.speed / 100);
+      announce(this.speed === defaultSpeed ? "Full speed." : `Practice speed ${this.speed}%.`);
+      updateTransport();
+      refresh();
+      if (wasPlaying) void play();
+    },
+  };
+  speedButton.disabled = false;
+  showSpeed();
   showMetronome(metronomeButton);
   setView(viewMode);
   updateTransport();
