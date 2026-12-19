@@ -274,6 +274,10 @@ export class PassagePlayer {
   /** Bumped when the speed changes, so a render still in progress for the old speed is dropped. */
   private renderGeneration = 0;
   private rendering?: Promise<void>;
+  /** A single note sounding from a step through the passage while paused. */
+  private audition?: { source: AudioBufferSourceNode; gain: GainNode };
+  /** Bumped by each step and anything that stops one, so a step still starting is dropped. */
+  private auditionRequest = 0;
   private disposed = false;
 
   constructor(private readonly passage: Passage, private readonly onFinish: () => void) {}
@@ -374,6 +378,57 @@ export class PassagePlayer {
     ++this.playRequest;
     this.pausedAt = this.position;
     this.stopVoice();
+    this.stopAudition();
+  }
+
+  /**
+   * Sounds one stretch of the passage while paused, from `start` to `end` in song time: the note a step landed on,
+   * at the practice speed and volume, with no metronome. A later step, Play, or a seek cuts it off. Resolves to
+   * whether it started, which it doesn't if playback started or another step came first.
+   */
+  async auditionSpan(start: number, end: number): Promise<boolean> {
+    if (this.voice) return false;
+    this.stopAudition();
+    const request = this.auditionRequest;
+    const context = this.context ??= new AudioContext();
+    if (context.state !== "running") await context.resume();
+    await this.prepare();
+    const buffer = this.buffer;
+    if (request !== this.auditionRequest || this.voice || this.disposed || !buffer || context.state !== "running") return false;
+    const offset = Math.max(0, start / this.speed);
+    const length = Math.min(buffer.duration - offset, Math.max(0, end - start) / this.speed);
+    if (length <= 0) return false;
+    const source = context.createBufferSource();
+    const gain = context.createGain();
+    source.buffer = buffer;
+    source.connect(gain).connect(this.instrumentOutput(context));
+    const now = context.currentTime;
+    // The note's own attack is in the buffer. A short fade at the end keeps a cut-off note from clicking.
+    const fade = Math.min(0.006, length / 2);
+    gain.gain.setValueAtTime(1, now);
+    gain.gain.setValueAtTime(1, now + length - fade);
+    gain.gain.linearRampToValueAtTime(0, now + length);
+    source.onended = () => {
+      source.disconnect();
+      gain.disconnect();
+      if (this.audition?.source === source) this.audition = undefined;
+    };
+    source.start(now, offset);
+    source.stop(now + length + 0.005);
+    this.audition = { source, gain };
+    return true;
+  }
+
+  private stopAudition(): void {
+    ++this.auditionRequest;
+    const audition = this.audition;
+    const context = this.context;
+    this.audition = undefined;
+    if (!audition || !context) return;
+    const now = context.currentTime;
+    audition.gain.gain.cancelAndHoldAtTime(now);
+    audition.gain.gain.setTargetAtTime(0, now, 0.002);
+    audition.source.stop(now + 0.01);
   }
 
   seek(position: number): void {
@@ -449,6 +504,7 @@ export class PassagePlayer {
   }
 
   private startVoice(context: AudioContext, buffer: AudioBuffer): void {
+    this.stopAudition();
     const source = context.createBufferSource();
     const gain = context.createGain();
     source.buffer = buffer;

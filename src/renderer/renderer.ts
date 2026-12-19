@@ -10,6 +10,7 @@ import {
   loadMetronomeSettings, maxAccentEvery, readClickAccent, readClickSpacing, saveMetronomeSettings,
 } from "./metronome-settings.js";
 import { createNoteSpeller, spellTuning } from "./note-spelling.js";
+import { stepNote, stepSpan } from "./note-step.js";
 import { keyMarkerAt, noteAt, readPassageJson, type Passage, type TimedNote } from "./score.js";
 import { mountSectionStrip, type SectionStrip } from "./section-strip.js";
 import { formatBpm, mountTempoField } from "./tempo-field.js";
@@ -578,6 +579,8 @@ function formatTime(seconds: number): string {
 const progressAfterSeconds = 60;
 // How long the loading ring takes to sweep to full once the audio is ready. Matches its transition in the CSS.
 const loadingFinishMs = 160;
+// How long a note's attack flash lasts on the fretboard.
+const attackSeconds = 0.105;
 
 const tempoBeatNames: Readonly<Record<string, string>> = {
   "1/1": "whole note",
@@ -715,6 +718,9 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
 
   let frameId = 0;
   let starting = false;
+  // When the last note step sounded, in page time, and where its note starts, for its attack flash.
+  let stepAt = -Infinity;
+  let stepStart = -1;
   let shownNote: TimedNote | undefined;
   let fretboardNote: FretboardNote | undefined;
   let shownBar = "";
@@ -766,9 +772,12 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
     strip?.update(position);
     const note = noteAt(passage, position);
     const pitch = note && spellNote(note, key);
-    const attack = note && player.playing && !reduceMotion.matches
-      ? Math.max(0, 1 - (position - note.start) / 0.105)
-      : 0;
+    let attack = 0;
+    if (note && !reduceMotion.matches) {
+      if (player.playing) attack = Math.max(0, 1 - (position - note.start) / attackSeconds);
+      // A note stepped to flashes as it would on its attack in playback.
+      else if (Math.abs(note.start - stepStart) < 1e-6) attack = Math.max(0, 1 - stepFlashAge() / attackSeconds);
+    }
     if (shownNote !== note || fretboardNote?.pitch !== pitch) {
       fretboardNote = note && { string: note.string, fret: note.fret, pitch: pitch ?? note.pitch };
       shownNote = note;
@@ -802,10 +811,16 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
     refresh();
   }
 
+  /** How long ago the last note step sounded, in seconds. */
+  function stepFlashAge(): number {
+    return (performance.now() - stepAt) / 1000;
+  }
+
   function refresh(): void {
     render();
-    if (player.playing && !frameId) frameId = requestAnimationFrame(animate);
-    if (!player.playing && frameId) {
+    const animating = player.playing || (!reduceMotion.matches && stepFlashAge() < attackSeconds);
+    if (animating && !frameId) frameId = requestAnimationFrame(animate);
+    if (!animating && frameId) {
       cancelAnimationFrame(frameId);
       frameId = 0;
     }
@@ -834,16 +849,7 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
     starting = true;
     updateTransport();
     try {
-      // A longer animation shows a ring on the Play button that fills as its audio renders, then plays.
-      if (player.needsRender && passage.duration > progressAfterSeconds) {
-        showLoading(0);
-        await player.prepare(showLoading);
-        if (signal.aborted) return;
-        showLoading(1);
-        // Let the ring finish its sweep before the button turns to Pause.
-        await new Promise(resolve => setTimeout(resolve, loadingFinishMs));
-        if (signal.aborted) return;
-      }
+      if (!await renderWithProgress()) return;
       await player.play();
       if (!signal.aborted && player.playing) {
         status.classList.add("sr-only");
@@ -857,13 +863,77 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
       }
     } finally {
       starting = false;
-      playButton.removeAttribute("data-loading");
-      playButton.removeAttribute("aria-busy");
-      playButton.style.removeProperty("--progress");
+      clearLoading();
       if (!signal.aborted) {
         updateTransport();
         refresh();
       }
+    }
+  }
+
+  /**
+   * Renders the audio if it hasn't been yet. A longer animation shows a ring on the Play button that fills as it
+   * renders. Resolves to false if the animation closed meanwhile.
+   */
+  async function renderWithProgress(): Promise<boolean> {
+    if (!player.needsRender || passage.duration <= progressAfterSeconds) return true;
+    showLoading(0);
+    await player.prepare(showLoading);
+    if (signal.aborted) return false;
+    showLoading(1);
+    // Let the ring finish its sweep before the button changes.
+    await new Promise(resolve => setTimeout(resolve, loadingFinishMs));
+    return !signal.aborted;
+  }
+
+  function clearLoading(): void {
+    playButton.removeAttribute("data-loading");
+    playButton.removeAttribute("aria-busy");
+    playButton.style.removeProperty("--progress");
+  }
+
+  /**
+   * The arrow keys while paused: moves the playhead to the start of the next or previous note, skipping rests, and
+   * sounds it. With the loop on and the playhead in it, stepping wraps around the loop, as playback does.
+   */
+  function stepThroughNotes(direction: 1 | -1): void {
+    if (player.playing || starting) return;
+    const range = loop?.enabled ? { start: timing.secondsAtTick(loop.startTick), end: timing.secondsAtTick(loop.endTick) } : undefined;
+    const index = stepNote(passage.notes, player.position, direction, range);
+    if (index === undefined) {
+      announce(direction === 1 ? "Last note." : "First note.");
+      return;
+    }
+    const span = stepSpan(passage.notes, index);
+    seek(span.start);
+    const note = noteAt(passage, span.start);
+    if (note) {
+      const { bar, beat } = describeTick(passage, timing.tickAtSeconds(span.start));
+      announce(`${spellNote(note, keyMarkerAt(passage, span.start)) ?? note.pitch}, bar ${bar} beat ${beat}.`);
+    }
+    void soundStep(span.start, span.end);
+  }
+
+  async function soundStep(start: number, end: number): Promise<void> {
+    try {
+      // The first step on a long animation renders its audio, showing the ring, and holds further steps meanwhile.
+      if (player.needsRender && passage.duration > progressAfterSeconds) {
+        starting = true;
+        updateTransport();
+        try {
+          if (!await renderWithProgress()) return;
+        } finally {
+          starting = false;
+          clearLoading();
+          if (!signal.aborted) updateTransport();
+        }
+      }
+      if (!await player.auditionSpan(start, end) || signal.aborted) return;
+      stepAt = performance.now();
+      stepStart = start;
+      refresh();
+    } catch (error) {
+      console.error("Could not sound the note.", error);
     }
   }
 
@@ -1125,6 +1195,17 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
     }
     if (event.code !== "Space" || typingIn(target ?? null)) return;
     togglePlayback();
+  }, { signal });
+  // Left and right step through the notes while paused, unless a control that uses the arrows has focus (the ruler
+  // steps bars, sliders and steppers change their values). During playback they do nothing: pause first.
+  document.addEventListener("keydown", event => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const target = event.target instanceof Element ? event.target : undefined;
+    if (target?.closest("input, textarea, select, [contenteditable], [role=slider], [role=spinbutton], [role=menu]")) return;
+    if (player.playing) return;
+    event.preventDefault();
+    stepThroughNotes(event.key === "ArrowRight" ? 1 : -1);
   }, { signal });
 
   timeline = mountTimeline({
