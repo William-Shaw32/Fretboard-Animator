@@ -1,4 +1,4 @@
-import { describeLoop, gridUnitAt, loopFromDrag, moveLoop, resizeLoop, type LoopRange } from "./loop-range.js";
+import { describeLoop, loopFromDrag, moveLoop, resizeLoop, type LoopRange } from "./loop-range.js";
 import type { Passage } from "./score.js";
 
 export interface LoopBandOptions {
@@ -11,24 +11,26 @@ export interface LoopBandOptions {
   shade: HTMLElement;
   signal: AbortSignal;
   loop(): LoopRange | undefined;
-  /** Sets a new range from a drag, turning the loop on. */
-  set(range: [number, number]): void;
-  /** Turns the loop on or off, keeping its range. */
-  toggle(): void;
-  openMenu(x: number, y: number): void;
+  /**
+   * Sets the range from a drag. A newly drawn loop is turned on; moving or resizing one keeps it on or off, as it
+   * was (`adjusted`).
+   */
+  set(range: [number, number], adjusted: boolean): void;
+  /** Opens the loop menu at a right-click, `seconds` into the song. */
+  openMenu(x: number, y: number, seconds: number): void;
 }
 
 export interface LoopBand {
   show(loop: LoopRange | undefined): void;
 }
 
-// A press that moves less than this is a click.
+// A press that moves less than this is a click, which does nothing: the band only draws, moves, and resizes.
 const dragThreshold = 3;
 
 /**
  * The loop band above the bar ruler, like Logic's cycle area. Drag across it to mark a loop, which turns it on,
- * snapping to barlines (beats with Shift). Drag the loop's middle to move it or an edge to resize it. A click
- * turns the loop on or off, or loops the bar clicked when there's no loop yet. Right-click for options.
+ * snapping to barlines (beats with Shift). Drag the loop's middle to move it or an edge to resize it, whether it's
+ * on or off. A click does nothing: the Loop button, the L key, and the right-click menu turn the loop on and off.
  */
 export function mountLoopBand(options: LoopBandOptions): LoopBand {
   const { passage, band, region, shade, signal } = options;
@@ -39,21 +41,22 @@ export function mountLoopBand(options: LoopBandOptions): LoopBand {
     element.style.right = `${100 * (1 - timing.secondsAtTick(end) / passage.duration)}%`;
   }
 
-  function show(loop: LoopRange | undefined, preview?: readonly [number, number]): void {
+  /** Shows the loop, or a drag's `preview` of it, which is on unless it adjusts a loop that's off. */
+  function show(loop: LoopRange | undefined, preview?: readonly [number, number], previewOn = true): void {
     const range = preview ?? (loop && [loop.startTick, loop.endTick] as const);
+    const on = preview ? previewOn : Boolean(loop?.enabled);
     region.hidden = !range;
-    shade.hidden = !(preview || loop?.enabled);
+    shade.hidden = !on;
     if (!range) {
       band.title = "Drag to set a loop";
       return;
     }
     place(region, range);
     place(shade, range);
-    const on = Boolean(preview || loop?.enabled);
     region.dataset.state = on ? "on" : "off";
     const where = describeLoop(passage, range[0], range[1]);
-    band.title = `Loop ${on ? "on" : "off"}: ${where}\nClick to turn ${on ? "off" : "on"} · drag to set a new loop · right-click for options`;
-    region.title = `${where}\nDrag to move · drag an edge to resize · click to turn ${on ? "off" : "on"}`;
+    band.title = `Loop ${on ? "on" : "off"}: ${where}\nDrag to draw a new loop · right-click for options`;
+    region.title = `${where}\nDrag to move · drag an edge to resize · right-click for options`;
     if (preview) region.dataset.position = where;
     else delete region.dataset.position;
   }
@@ -87,15 +90,12 @@ export function mountLoopBand(options: LoopBandOptions): LoopBand {
       else if (loop && onRegion) range = moveLoop(passage, [loop.startTick, loop.endTick], seconds - grabOffset, byBeat);
       else range = loopFromDrag(passage, startSeconds, seconds, byBeat);
       band.classList.add("dragging");
-      show(loop, range);
+      show(loop, range, !(edge || onRegion) || Boolean(loop?.enabled));
     };
     const finish = (keep: boolean): void => {
       drag.abort();
       band.classList.remove("dragging");
-      if (keep && !moved) {
-        if (loop) options.toggle();
-        else options.set(gridUnitAt(passage, timing.tickAtSeconds(startSeconds), event.shiftKey));
-      } else if (keep && range) options.set(range);
+      if (keep && moved && range) options.set(range, Boolean(edge || onRegion));
       else show(options.loop());
     };
     const drag = new AbortController();
@@ -112,7 +112,7 @@ export function mountLoopBand(options: LoopBandOptions): LoopBand {
 
   band.addEventListener("contextmenu", event => {
     event.preventDefault();
-    options.openMenu(event.clientX, event.clientY);
+    options.openMenu(event.clientX, event.clientY, secondsAt(event.clientX));
   }, { signal });
 
   band.removeAttribute("aria-disabled");

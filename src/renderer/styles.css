@@ -379,15 +379,13 @@ h1, h2, p, dl, dd { margin: 0; }
   min-width: 0;
 }
 
-/* The loop band above the ruler, like a DAW's cycle area: drag to set a loop, click to turn it on or off. */
+/* The loop band above the ruler, like a DAW's cycle area: drag to draw a loop, or to move or resize one. */
 .loop-band {
   position: relative;
   height: var(--loop-band-height);
-  cursor: pointer;
   touch-action: none;
 }
 
-.loop-band[aria-disabled="true"] { cursor: default; }
 .loop-band:hover:not([aria-disabled="true"]) { background: linear-gradient(#ffffff00 3px, #ffffff08 3px, #ffffff08 11px, #ffffff00 11px); }
 
 .loop-region {

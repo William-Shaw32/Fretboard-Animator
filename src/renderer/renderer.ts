@@ -42,6 +42,19 @@ function showRange(section?: string, range?: string): void {
   }
 }
 
+/** Whether keys typed here go into a text field, which keeps Space and letter shortcuts for itself. */
+function typingIn(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest("input:not([type=range]), textarea, [contenteditable]") !== null;
+}
+
+// Space only ever plays and pauses. Outside text fields it doesn't press the focused button, open a menu, or
+// scroll, so after clicking the Loop or Metronome button, Space still means Play.
+for (const type of ["keydown", "keypress", "keyup"] as const) {
+  document.addEventListener(type, event => {
+    if (event.code === "Space" && !typingIn(event.target)) event.preventDefault();
+  }, { capture: true });
+}
+
 function updateText(id: string, value: string): void {
   const element = document.getElementById(id);
   if (element) element.textContent = value;
@@ -790,11 +803,21 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
     } else setLoop(range, passage.sections[index].label, true);
   }
 
-  function openLoopMenu(x: number, y: number, returnFocus?: HTMLElement): void {
+  /**
+   * The loop menu. Opened from the loop band at `seconds`, it starts with Create loop, which loops the bar
+   * right-clicked, in place of any loop there was.
+   */
+  function openLoopMenu(x: number, y: number, returnFocus?: HTMLElement, seconds?: number): void {
     const index = sectionAt(player.position);
+    const create: MenuItem[] = seconds === undefined ? [] : [{
+      text: "Create loop",
+      enabled: true,
+      run: () => setLoop(gridUnitAt(passage, timing.tickAtSeconds(seconds))),
+    }];
     openContextMenu({
       label: "Loop options",
       items: [
+        ...create,
         { text: loop?.enabled ? "Turn loop off" : "Turn loop on", hint: "L", enabled: Boolean(loop), run: toggleLoop },
         {
           text: "Loop the current section",
@@ -955,8 +978,7 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
       else toggleLoop();
       return;
     }
-    if (event.code !== "Space" || target?.closest("button, input, a, textarea, select, [contenteditable]")) return;
-    event.preventDefault();
+    if (event.code !== "Space" || typingIn(target ?? null)) return;
     togglePlayback();
   }, { signal });
 
@@ -1001,9 +1023,13 @@ function mount(recorded: Passage, id: string, resume?: Resume): () => void {
     shade: required("loop-shade"),
     signal,
     loop: () => loop,
-    set: range => setLoop(range),
-    toggle: toggleLoop,
-    openMenu: (x, y) => openLoopMenu(x, y),
+    set: (range, adjusted) => {
+      // Moving or resizing a loop that's off keeps it off, ready for the Loop button or L.
+      if (adjusted && loop && !loop.enabled) {
+        applyLoop({ startTick: range[0], endTick: range[1], enabled: false }, `Loop set to ${describeLoop(passage, ...range).toLowerCase()}, off.`);
+      } else setLoop(range);
+    },
+    openMenu: (x, y, seconds) => openLoopMenu(x, y, undefined, seconds),
   });
   applyLoop(loadLoop(identity));
 
