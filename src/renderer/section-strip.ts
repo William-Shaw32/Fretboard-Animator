@@ -54,10 +54,9 @@ export interface SectionStrip {
 
 /**
  * The strip of song sections under the scrubber. Sections cover the song with no gaps: each runs from its start to
- * the next section's start. Click to jump, Shift-click to loop (or widen the loop to take it in), double-click to
- * rename, right-click for Rename, Split at playhead, Delete, the loop options, and a reset of every section to the
- * researched ones. Drag a boundary to move it (snapping to bars, or beats with
- * Shift). Every edit saves at once, and goes in the shared undo history.
+ * the next section's start. Click to jump, double-click to rename, right-click for Rename, Split at playhead,
+ * Delete, the loop options, and a reset of every section to the researched ones. Drag a boundary to move it
+ * (snapping to bars, or beats with Shift). Every edit saves at once, and goes in the shared undo history.
  */
 export function mountSectionStrip(options: SectionStripOptions): SectionStrip {
   const { passage, container, signal } = options;
@@ -121,19 +120,15 @@ export function mountSectionStrip(options: SectionStripOptions): SectionStrip {
       button.className = "section-marker";
       button.type = "button";
       button.title = editable
-        ? `${section.label}\nShift-click to loop · double-click to rename · right-click for options`
-        : `${section.label}\nShift-click to loop · right-click for options`;
+        ? `${section.label}\nDouble-click to rename · right-click for options`
+        : `${section.label}\nRight-click for options`;
       button.setAttribute("aria-label", `Jump to ${section.label}`);
       if (editable) button.setAttribute("aria-keyshortcuts", "F2 Delete");
       const label = document.createElement("span");
       label.className = "section-marker-label";
       label.textContent = section.label;
       button.append(label);
-      button.addEventListener("click", event => {
-        if (event.shiftKey) {
-          options.loop(index, true);
-          return;
-        }
+      button.addEventListener("click", () => {
         const { startSeconds, label: name } = passage.sections[index];
         options.seek(startSeconds, name);
       }, { signal });
@@ -305,7 +300,7 @@ export function mountSectionStrip(options: SectionStripOptions): SectionStrip {
         separated: editItems.length > 0,
         run: () => options.loop(index, false),
       },
-      { text: "Add to loop", hint: "Shift+click", enabled: Boolean(loop?.enabled && !inside), run: () => options.loop(index, true) },
+      { text: "Add to loop", enabled: Boolean(loop?.enabled && !inside), run: () => options.loop(index, true) },
     ];
     closeMenu = openContextMenu({
       label: `${section.label} options`,
